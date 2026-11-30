@@ -1,55 +1,141 @@
-import { round2, toCents } from "./format";
+import { round2, toCents } from "./format.js";
+
+/** Base bill plus tax and tip. Every money total uses this number. */
+export function getExpenseTotal(expense) {
+  if (!expense) return 0;
+  const base = Number(expense.amount) || 0;
+  const tax = Number(expense.tax) || 0;
+  const tip = Number(expense.tip) || 0;
+  return round2(base + tax + tip);
+}
+
+/** Active and former members. Former members keep historical balances. */
+export function getGroupMemberIds(group) {
+  if (!group) return [];
+  return Array.from(
+    new Set([...(group.memberIds ?? []), ...(group.formerMemberIds ?? [])]),
+  );
+}
 
 /**
- * Turn an expense's participant rows into a share per person.
- * Equal shares distribute leftover cents so they always add up to the total.
+ * Largest-remainder allocation. Always returns shares that add up to totalCents.
+ * Weights are relative; zero and invalid weights get no share.
  */
-export function getExpenseShares(expense) {
-  if (!expense) return [];
-  const participants = expense.participants ?? [];
-  if (participants.length === 0) return [];
+export function distributeCents(totalCents, weights) {
+  const cents = Math.max(0, Math.round(totalCents));
+  const safeWeights = weights.map((weight) => {
+    const value = Number(weight);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  });
+  const weightTotal = safeWeights.reduce((sum, weight) => sum + weight, 0);
+  if (!cents || weightTotal <= 0) return safeWeights.map(() => 0);
 
-  const totalCents = toCents(expense.amount);
+  const exact = safeWeights.map((weight) => (cents * weight) / weightTotal);
+  const shares = exact.map((value) => Math.floor(value));
+  let remainder = cents - shares.reduce((sum, value) => sum + value, 0);
 
-  if (expense.splitType === "exact") {
-    return participants.map((participant) => ({
-      ...participant,
-      amount: round2(participant.value),
-    }));
+  const order = exact
+    .map((value, index) => ({ index, fraction: value - Math.floor(value) }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index);
+
+  for (let cursor = 0; remainder > 0 && order.length; cursor += 1) {
+    shares[order[cursor % order.length].index] += 1;
+    remainder -= 1;
   }
 
-  if (expense.splitType === "percentage") {
-    let assigned = 0;
-    const rows = participants.map((participant, index) => {
-      const isLast = index === participants.length - 1;
-      const cents = isLast
-        ? totalCents - assigned
-        : Math.round((totalCents * Number(participant.value || 0)) / 100);
-      assigned += cents;
-      return { ...participant, amount: cents / 100 };
-    });
-    return rows;
-  }
+  return shares.map((value) => value / 100);
+}
 
-  const baseCents = Math.floor(totalCents / participants.length);
-  let remainder = totalCents - baseCents * participants.length;
-  return participants.map((participant) => {
+function equalAmounts(totalCents, count) {
+  if (!count || totalCents <= 0) return [];
+  const base = Math.floor(totalCents / count);
+  let remainder = totalCents - base * count;
+  return Array.from({ length: count }, () => {
     const extra = remainder > 0 ? 1 : 0;
     remainder -= extra;
-    return {
-      ...participant,
-      amount: (baseCents + extra) / 100,
-    };
+    return (base + extra) / 100;
   });
 }
 
 /**
- * Net position per member for one group. Positive = owed money,
- * negative = owes money. Recorded settlements reduce the debt.
+ * Turn participant rows into shares. Bad exact/percentage/share inputs are
+ * redistributed proportionally so balances never silently lose money.
  */
+export function getExpenseShares(expense) {
+  if (!expense) return [];
+  const participants = expense.participants ?? [];
+  if (!participants.length) return [];
+
+  const totalCents = toCents(getExpenseTotal(expense));
+  if (totalCents <= 0) return participants.map((row) => ({ ...row, amount: 0 }));
+
+  if (expense.splitType === "equal") {
+    const amounts = equalAmounts(totalCents, participants.length);
+    return participants.map((row, index) => ({ ...row, amount: amounts[index] }));
+  }
+
+  const weights = participants.map((row) => Number(row.value));
+  const weightTotal = weights.reduce(
+    (sum, weight) => sum + (Number.isFinite(weight) && weight > 0 ? weight : 0),
+    0,
+  );
+  if (weightTotal <= 0) {
+    const amounts = equalAmounts(totalCents, participants.length);
+    return participants.map((row, index) => ({ ...row, amount: amounts[index] }));
+  }
+
+  if (expense.splitType === "exact") {
+    const assignedCents = weights.reduce(
+      (sum, weight) => sum + toCents(Number.isFinite(weight) ? weight : 0),
+      0,
+    );
+    if (assignedCents === totalCents) {
+      return participants.map((row, index) => ({
+        ...row,
+        amount: round2(weights[index]),
+      }));
+    }
+  }
+
+  const amounts = distributeCents(totalCents, weights);
+  return participants.map((row, index) => ({ ...row, amount: amounts[index] }));
+}
+
+/** Input problems worth showing before an expense is saved. */
+export function getSplitIssues(expense) {
+  const issues = [];
+  const participants = expense.participants ?? [];
+  if (!participants.length) issues.push("Include at least one person.");
+
+  const totalCents = toCents(getExpenseTotal(expense));
+  if (expense.splitType === "exact") {
+    const assignedCents = participants.reduce(
+      (sum, row) => sum + toCents(Number(row.value) || 0),
+      0,
+    );
+    if (assignedCents !== totalCents) {
+      issues.push("Exact amounts must equal the bill total.");
+    }
+  }
+  if (expense.splitType === "percentage") {
+    const percent = round2(
+      participants.reduce((sum, row) => sum + (Number(row.value) || 0), 0),
+    );
+    if (Math.abs(percent - 100) > 0.02) {
+      issues.push("Percentages must add up to 100%.");
+    }
+  }
+  if (expense.splitType === "shares") {
+    const positive = participants.some((row) => (Number(row.value) || 0) > 0);
+    if (!positive) issues.push("Give at least one person a share weight.");
+  }
+  return issues;
+}
+
+/** Net position per member. Positive = owed money, negative = owes money. */
 export function getGroupBalances(group, expenses, settlements) {
   const balances = Object.fromEntries(
-    (group?.memberIds ?? []).map((memberId) => [memberId, 0]),
+    getGroupMemberIds(group).map((memberId) => [memberId, 0]),
   );
 
   if (!group) return balances;
@@ -57,7 +143,7 @@ export function getGroupBalances(group, expenses, settlements) {
   for (const expense of expenses) {
     if (expense.groupId !== group.id) continue;
     if (balances[expense.paidBy] === undefined) balances[expense.paidBy] = 0;
-    balances[expense.paidBy] += expense.amount;
+    balances[expense.paidBy] += getExpenseTotal(expense);
 
     for (const share of getExpenseShares(expense)) {
       if (balances[share.userId] === undefined) balances[share.userId] = 0;
@@ -80,9 +166,7 @@ export function getGroupBalances(group, expenses, settlements) {
   return balances;
 }
 
-/**
- * Turn a net balance map into the smallest sensible list of payments.
- */
+/** Turn net balances into the smallest sensible list of payments. */
 export function getSuggestedTransfers(balances) {
   const creditors = [];
   const debtors = [];
@@ -106,11 +190,7 @@ export function getSuggestedTransfers(balances) {
     const amount = round2(Math.min(debtor.amount, creditor.amount));
 
     if (amount > 0.004) {
-      transfers.push({
-        from: debtor.userId,
-        to: creditor.userId,
-        amount,
-      });
+      transfers.push({ from: debtor.userId, to: creditor.userId, amount });
     }
 
     debtor.amount = round2(debtor.amount - amount);
@@ -127,7 +207,7 @@ export function getGroupTotal(groupId, expenses) {
   return round2(
     expenses
       .filter((expense) => expense.groupId === groupId)
-      .reduce((sum, expense) => sum + expense.amount, 0),
+      .reduce((sum, expense) => sum + getExpenseTotal(expense), 0),
   );
 }
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Save, Sparkles } from "lucide-react";
 import {
@@ -20,11 +20,20 @@ import {
   toast,
 } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
-import { getExpenseShares } from "../lib/balances";
+import {
+  getExpenseShares,
+  getExpenseTotal,
+  getGroupMemberIds,
+  getSplitIssues,
+} from "../lib/balances";
 import {
   currencySymbol,
   evenPercentages,
+  evenShares,
   parseAmount,
+  RECURRENCE_LABELS,
+  RECEIPT_LIMIT_BYTES,
+  RECEIPT_TOTAL_LIMIT_BYTES,
   round2,
   SPLIT_LABELS,
   todayISO,
@@ -47,7 +56,12 @@ const SPLIT_OPTIONS = [
   { value: "equal", label: SPLIT_LABELS.equal },
   { value: "exact", label: SPLIT_LABELS.exact },
   { value: "percentage", label: SPLIT_LABELS.percentage },
+  { value: "shares", label: SPLIT_LABELS.shares },
 ];
+
+const RECURRENCE_OPTIONS = Object.entries(RECURRENCE_LABELS).map(
+  ([value, label]) => ({ value, label }),
+);
 
 function valuesFor(expense, type) {
   if (!expense || expense.splitType !== type) return {};
@@ -63,6 +77,7 @@ export default function AddExpense() {
   const { expenseId, groupId: routeGroupId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const receiptInputRef = useRef(null);
   const {
     groups,
     groupsForUser,
@@ -85,20 +100,28 @@ export default function AddExpense() {
     queriedGroupId ||
     groupsForUser[0]?.id ||
     "";
-  const initialGroup = groups.find((group) => group.id === initialGroupId);
+  const initialGroup = groupsForUser.find(
+    (group) => group.id === initialGroupId,
+  );
+  const initialMemberIds = getGroupMemberIds(initialGroup);
   const initialParticipants = existing
     ? existing.participants.map((participant) => participant.userId)
-    : (initialGroup?.memberIds ?? []);
+    : initialMemberIds;
 
   const [groupId, setGroupId] = useState(initialGroupId);
   const [title, setTitle] = useState(existing?.title ?? "");
   const [amount, setAmount] = useState(
     existing ? String(existing.amount) : "",
   );
+  const [tax, setTax] = useState(String(existing?.tax ?? 0));
+  const [tip, setTip] = useState(String(existing?.tip ?? 0));
   const [date, setDate] = useState(existing?.date ?? todayISO());
+  const [recurrence, setRecurrence] = useState(
+    existing?.recurrence ?? "none",
+  );
   const [category, setCategory] = useState(existing?.category ?? "Food");
   const [paidBy, setPaidBy] = useState(
-    existing?.paidBy || initialGroup?.memberIds[0] || currentUserId,
+    existing?.paidBy || initialMemberIds[0] || currentUserId,
   );
   const [splitType, setSplitType] = useState(existing?.splitType ?? "equal");
   const [participantIds, setParticipantIds] = useState(initialParticipants);
@@ -111,12 +134,19 @@ export default function AddExpense() {
       ? stored
       : evenPercentages(initialParticipants);
   });
+  const [shareValues, setShareValues] = useState(() => {
+    const stored = valuesFor(existing, "shares");
+    return Object.keys(stored).length ? stored : evenShares(initialParticipants);
+  });
   const [notes, setNotes] = useState(existing?.notes ?? "");
+  const [receipt, setReceipt] = useState(existing?.receipt ?? null);
+  const [receiptError, setReceiptError] = useState("");
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
 
   const selectedGroup = groups.find((group) => group.id === groupId);
-  const members = (selectedGroup?.memberIds ?? [])
+  const memberIds = getGroupMemberIds(selectedGroup);
+  const members = memberIds
     .map((id) => users.find((user) => user.id === id))
     .filter(Boolean);
   const memberOptions = members.map((member) => ({
@@ -131,91 +161,92 @@ export default function AddExpense() {
   }));
 
   const parsedAmount = round2(parseAmount(amount));
+  const parsedTax = round2(parseAmount(tax));
+  const parsedTip = round2(parseAmount(tip));
+  const billTotal = round2(
+    getExpenseTotal({
+      amount: parsedAmount,
+      tax: parsedTax,
+      tip: parsedTip,
+      receipt,
+      recurrence,
+    }),
+  );
   const participantSet = new Set(participantIds);
 
-  const participantRows = participantIds.map((id) => ({
-    userId: id,
-    value:
-      splitType === "exact"
-        ? round2(parseAmount(exactValues[id]))
-        : splitType === "percentage"
-          ? round2(parseAmount(percentValues[id]))
-          : 0,
-  }));
+  const participantRows = participantIds.map((id) => {
+    if (splitType === "exact") {
+      return { userId: id, value: round2(parseAmount(exactValues[id])) };
+    }
+    if (splitType === "percentage") {
+      return { userId: id, value: round2(parseAmount(percentValues[id])) };
+    }
+    if (splitType === "shares") {
+      return { userId: id, value: round2(parseAmount(shareValues[id])) };
+    }
+    return { userId: id, value: 0 };
+  });
 
-  const shares = useMemo(
-    () =>
-      getExpenseShares({
-        amount: parsedAmount,
-        splitType,
-        participants: participantRows,
-      }),
-    // participantRows is rebuilt each render; the primitive inputs below are
-    // the values that actually affect the result.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [parsedAmount, splitType, participantIds.join("|"), JSON.stringify(exactValues), JSON.stringify(percentValues)],
-  );
+  const draftExpense = {
+    amount: parsedAmount,
+    tax: parsedTax,
+    tip: parsedTip,
+    recurrence,
+    receipt,
+    splitType,
+    participants: participantRows,
+  };
+  const shares = getExpenseShares(draftExpense);
+  const splitIssues = getSplitIssues(draftExpense);
   const shareMap = new Map(shares.map((share) => [share.userId, share.amount]));
   const yourShare = shareMap.get(currentUserId) ?? 0;
 
   const exactTotal = round2(
-    participantIds.reduce(
-      (sum, id) => sum + parseAmount(exactValues[id]),
+    participantRows.reduce(
+      (sum, row) =>
+        splitType === "exact" ? sum + (Number(row.value) || 0) : sum,
       0,
     ),
   );
   const percentTotal = round2(
-    participantIds.reduce(
-      (sum, id) => sum + parseAmount(percentValues[id]),
+    participantRows.reduce(
+      (sum, row) =>
+        splitType === "percentage" ? sum + (Number(row.value) || 0) : sum,
       0,
     ),
   );
-  const splitValid =
-    splitType === "equal"
-      ? participantIds.length > 0
-      : splitType === "exact"
-        ? Math.abs(exactTotal - parsedAmount) <= 0.02
-        : Math.abs(percentTotal - 100) <= 0.02;
+  const shareTotal = round2(
+    participantRows.reduce(
+      (sum, row) =>
+        splitType === "shares" ? sum + (Number(row.value) || 0) : sum,
+      0,
+    ),
+  );
+  const splitValid = splitIssues.length === 0;
 
   const progressValue =
     splitType === "equal"
-      ? participantIds.length && parsedAmount > 0
+      ? participantIds.length && billTotal > 0
         ? 100
         : 0
       : splitType === "exact"
-        ? parsedAmount > 0
-          ? Math.min(100, (exactTotal / parsedAmount) * 100)
+        ? billTotal > 0
+          ? Math.min(100, (exactTotal / billTotal) * 100)
           : 0
-        : Math.min(100, percentTotal);
+        : splitType === "percentage"
+          ? Math.min(100, percentTotal)
+          : shareTotal > 0
+            ? 100
+            : 0;
 
   const progressText =
     splitType === "equal"
       ? `${participantIds.length} equal ${participantIds.length === 1 ? "share" : "shares"}`
       : splitType === "exact"
-        ? `${money(exactTotal)} of ${money(parsedAmount)}`
-        : `${percentTotal.toFixed(2)}% of 100%`;
-
-  if (!groupsForUser.length) {
-    return (
-      <div className="mx-auto max-w-xl">
-        <PageHeader
-          title="Add expense"
-          description="Expenses live inside groups, so we need one first."
-        />
-        <Sheet tape="mustard" className="sheet-compact text-center">
-          <EmptyState>Create a group, then add your first bill.</EmptyState>
-          <div className="mt-4 flex justify-center">
-            <Button
-              variant="tomato"
-              onClick={() => navigate("/groups")}
-            >
-              Go to groups
-            </Button>
-          </div>
-        </Sheet>
-      </div>
-    );
-  }
+        ? `${money(exactTotal)} of ${money(billTotal)}`
+        : splitType === "percentage"
+          ? `${percentTotal.toFixed(2)}% of 100%`
+          : `${shareTotal.toFixed(2)} total shares`;
 
   if (expenseId && !existing) {
     return (
@@ -231,6 +262,47 @@ export default function AddExpense() {
     );
   }
 
+  if (
+    (expenseId && !groupsForUser.some((group) => group.id === existing.groupId)) ||
+    (routeGroupId && !groupsForUser.some((group) => group.id === routeGroupId)) ||
+    (queriedGroupId &&
+      !groupsForUser.some((group) => group.id === queriedGroupId))
+  ) {
+    return (
+      <div className="mx-auto max-w-xl">
+        <PageHeader
+          title="Not in this group"
+          description="You need to be a member before editing bills here."
+        />
+        <Button
+          variant="plain"
+          onClick={() => navigate("/groups")}
+        >
+          Back to groups
+        </Button>
+      </div>
+    );
+  }
+
+  if (!groupsForUser.length) {
+    return (
+      <div className="mx-auto max-w-xl">
+        <PageHeader
+          title="Add expense"
+          description="Expenses live inside groups, so we need one first."
+        />
+        <Sheet tape="mustard" className="sheet-compact text-center">
+          <EmptyState>Create a group, then add your first bill.</EmptyState>
+          <div className="mt-4 flex justify-center">
+            <Button variant="tomato" onClick={() => navigate("/groups")}>
+              Go to groups
+            </Button>
+          </div>
+        </Sheet>
+      </div>
+    );
+  }
+
   const clearErrors = () => {
     setErrors({});
     setFormError("");
@@ -238,7 +310,7 @@ export default function AddExpense() {
 
   const handleGroupChange = (nextGroupId) => {
     const nextGroup = groups.find((group) => group.id === nextGroupId);
-    const nextMembers = nextGroup?.memberIds ?? [];
+    const nextMembers = getGroupMemberIds(nextGroup);
     setGroupId(nextGroupId);
     setPaidBy(
       nextMembers.includes(currentUserId)
@@ -248,6 +320,7 @@ export default function AddExpense() {
     setParticipantIds(nextMembers);
     setExactValues({});
     setPercentValues(evenPercentages(nextMembers));
+    setShareValues(evenShares(nextMembers));
     clearErrors();
   };
 
@@ -255,11 +328,7 @@ export default function AddExpense() {
     setSplitType(nextType);
     clearErrors();
     if (nextType === "exact") {
-      const currentShares = getExpenseShares({
-        amount: parsedAmount,
-        splitType,
-        participants: participantRows,
-      });
+      const currentShares = getExpenseShares(draftExpense);
       setExactValues(
         Object.fromEntries(
           currentShares.map((share) => [
@@ -271,6 +340,9 @@ export default function AddExpense() {
     }
     if (nextType === "percentage") {
       setPercentValues(evenPercentages(participantIds));
+    }
+    if (nextType === "shares") {
+      setShareValues(evenShares(participantIds));
     }
   };
 
@@ -285,8 +357,22 @@ export default function AddExpense() {
     if (splitType === "percentage") {
       setPercentValues(evenPercentages(next));
     }
+    if (splitType === "shares") {
+      if (isIncluded) {
+        setShareValues((previous) => {
+          const copy = { ...previous };
+          delete copy[userId];
+          return copy;
+        });
+      } else {
+        setShareValues((previous) => ({
+          ...previous,
+          ...evenShares([userId]),
+        }));
+      }
+    }
     if (!isIncluded && splitType === "exact") {
-      const equalShare = parsedAmount / Math.max(next.length, 1);
+      const equalShare = billTotal / Math.max(next.length, 1);
       setExactValues((previous) => ({
         ...previous,
         [userId]: equalShare.toFixed(2),
@@ -298,8 +384,58 @@ export default function AddExpense() {
     const next = members.map((member) => member.id);
     setParticipantIds(next);
     setExactValues({});
-    if (splitType === "percentage") setPercentValues(evenPercentages(next));
+    setPercentValues(evenPercentages(next));
+    setShareValues(evenShares(next));
     clearErrors();
+  };
+
+  const handleReceiptChange = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setReceiptError("Choose an image file for the receipt.");
+      event.target.value = "";
+      return;
+    }
+    if (file.size > RECEIPT_LIMIT_BYTES) {
+      setReceipt(null);
+      setReceiptError("Receipt image must be 300 KB or less.");
+      event.target.value = "";
+      return;
+    }
+
+    const input = event.target;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      const storedBytes = expenses.reduce(
+        (total, item) =>
+          item.id === existing?.id
+            ? total
+            : total + (item.receipt?.dataUrl?.length ?? 0),
+        0,
+      );
+      if (storedBytes + dataUrl.length > RECEIPT_TOTAL_LIMIT_BYTES) {
+        setReceipt(null);
+        setReceiptError("Receipt storage is full. Remove an older receipt first.");
+        input.value = "";
+        return;
+      }
+      setReceipt({ name: file.name, dataUrl });
+      setReceiptError("");
+      input.value = "";
+    };
+    reader.onerror = () => {
+      setReceiptError("Could not read that image. Try another file.");
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const removeReceipt = () => {
+    setReceipt(null);
+    setReceiptError("");
+    if (receiptInputRef.current) receiptInputRef.current.value = "";
   };
 
   const handleSubmit = (event) => {
@@ -315,25 +451,20 @@ export default function AddExpense() {
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       nextErrors.amount = "Enter an amount greater than zero.";
     }
+    if (parsedTax < 0) {
+      nextErrors.tax = "Tax cannot be negative.";
+    }
+    if (parsedTip < 0) {
+      nextErrors.tip = "Tip cannot be negative.";
+    }
     if (!paidBy) {
       nextErrors.paidBy = "Choose who paid.";
     }
-    if (!participantIds.length) {
-      nextErrors.participants = "Include at least one person in the split.";
+    if (receiptError) {
+      nextErrors.receipt = receiptError;
     }
-    if (
-      participantIds.length &&
-      splitType === "exact" &&
-      Math.abs(exactTotal - parsedAmount) > 0.02
-    ) {
-      nextErrors.split = `Exact amounts add up to ${money(exactTotal)}, but the bill is ${money(parsedAmount)}.`;
-    }
-    if (
-      participantIds.length &&
-      splitType === "percentage" &&
-      Math.abs(percentTotal - 100) > 0.02
-    ) {
-      nextErrors.split = `Percentages add up to ${percentTotal.toFixed(2)}%. They need to reach 100%.`;
+    if (splitIssues.length) {
+      nextErrors.split = splitIssues[0];
     }
 
     setErrors(nextErrors);
@@ -347,23 +478,32 @@ export default function AddExpense() {
           ? round2(parseAmount(exactValues[id]))
           : splitType === "percentage"
             ? round2(parseAmount(percentValues[id]))
-            : round2(100 / Math.max(participantIds.length, 1)),
+            : splitType === "shares"
+              ? round2(parseAmount(shareValues[id]))
+              : round2(100 / Math.max(participantIds.length, 1)),
     }));
 
     const input = {
       groupId,
       title,
       amount: parsedAmount,
+      tax: parsedTax,
+      tip: parsedTip,
       category,
       date,
+      recurrence,
       paidBy,
       splitType,
       participants: normalizedParticipants,
       notes,
+      receipt,
     };
 
     if (existing) {
-      updateExpense(existing.id, input);
+      updateExpense(existing.id, {
+        ...input,
+        comments: existing.comments ?? [],
+      });
       toast.success("Expense updated", { burst: true });
       navigate(`/expenses/${existing.id}`);
     } else {
@@ -387,7 +527,9 @@ export default function AddExpense() {
       <Breadcrumb as={RouterLink} items={breadcrumbItems} className="mb-4" />
 
       <PageHeader
-        eyebrow={selectedGroup ? `${selectedGroup.emoji} ${selectedGroup.name}` : undefined}
+        eyebrow={
+          selectedGroup ? `${selectedGroup.emoji} ${selectedGroup.name}` : undefined
+        }
         title={existing ? "Edit expense" : "Add an expense"}
         description={
           existing
@@ -396,7 +538,10 @@ export default function AddExpense() {
         }
       />
 
-      <form onSubmit={handleSubmit} className="grid items-start gap-6 xl:grid-cols-[1.5fr_1fr]">
+      <form
+        onSubmit={handleSubmit}
+        className="grid items-start gap-6 xl:grid-cols-[1.5fr_1fr]"
+      >
         <div className="grid gap-6">
           <Sheet tape="mustard" className="sheet-compact">
             <Heading level={3} scribble={false} writeOn={false}>
@@ -448,11 +593,45 @@ export default function AddExpense() {
                 required
               />
               <TextField
+                label="Tax"
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={tax}
+                onChange={(event) => {
+                  setTax(event.target.value);
+                  clearErrors();
+                }}
+                placeholder="0.00"
+                error={errors.tax}
+              />
+              <TextField
+                label="Tip"
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={tip}
+                onChange={(event) => {
+                  setTip(event.target.value);
+                  clearErrors();
+                }}
+                placeholder="0.00"
+                error={errors.tip}
+              />
+              <TextField
                 label="Date"
                 type="date"
                 value={date}
                 onChange={(event) => setDate(event.target.value)}
                 required
+              />
+              <Select
+                label="Recurrence"
+                options={RECURRENCE_OPTIONS}
+                value={recurrence}
+                onValueChange={setRecurrence}
               />
               <div className="sm:col-span-2">
                 <Select
@@ -477,6 +656,52 @@ export default function AddExpense() {
                   rows={2}
                   maxLength={160}
                 />
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor="receipt-input"
+                  className="paper-soft block text-[12px] font-bold uppercase tracking-wide"
+                >
+                  Receipt (optional)
+                </label>
+                <input
+                  ref={receiptInputRef}
+                  id="receipt-input"
+                  className="field-input mt-2 w-full"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleReceiptChange}
+                />
+                <p className="paper-soft mt-1 text-[11px]">Image up to 300 KB.</p>
+                {receiptError || errors.receipt ? (
+                  <div className="mt-2">
+                    <Callout title="Receipt problem" tone="error">
+                      {receiptError || errors.receipt}
+                    </Callout>
+                  </div>
+                ) : null}
+                {receipt?.dataUrl ? (
+                  <div className="mt-3 flex flex-wrap items-center gap-3 rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)] p-2">
+                    <img
+                      src={receipt.dataUrl}
+                      alt="Receipt preview"
+                      className="h-20 w-20 rounded-[8px] border-2 border-[var(--plop-periwinkle)] object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="paper-ink block truncate text-[13px] font-bold">
+                        {receipt.name || "Receipt"}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="plain"
+                        size="sm"
+                        onClick={removeReceipt}
+                      >
+                        Remove receipt
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </div>
           </Sheet>
@@ -518,6 +743,8 @@ export default function AddExpense() {
               {members.map((member) => {
                 const included = participantSet.has(member.id);
                 const share = shareMap.get(member.id) ?? 0;
+                const weightLabel =
+                  splitType === "shares" ? "Shares" : "Amount";
                 return (
                   <div
                     key={member.id}
@@ -543,12 +770,14 @@ export default function AddExpense() {
                           className="field-input no-spin w-[88px] text-right"
                           type="number"
                           min="0"
-                          step="0.01"
+                          step={splitType === "shares" ? "0.1" : "0.01"}
                           inputMode="decimal"
                           value={
                             splitType === "exact"
                               ? (exactValues[member.id] ?? "")
-                              : (percentValues[member.id] ?? "")
+                              : splitType === "percentage"
+                                ? (percentValues[member.id] ?? "")
+                                : (shareValues[member.id] ?? "")
                           }
                           onChange={(event) => {
                             const value = event.target.value;
@@ -557,21 +786,28 @@ export default function AddExpense() {
                                 ...previous,
                                 [member.id]: value,
                               }));
-                            } else {
+                            } else if (splitType === "percentage") {
                               setPercentValues((previous) => ({
+                                ...previous,
+                                [member.id]: value,
+                              }));
+                            } else {
+                              setShareValues((previous) => ({
                                 ...previous,
                                 [member.id]: value,
                               }));
                             }
                             clearErrors();
                           }}
-                          aria-label={`${splitType === "exact" ? "Exact amount" : "Percentage"} for ${member.name}`}
+                          aria-label={`${weightLabel} for ${member.name}`}
                           placeholder="0"
                         />
                         <span className="paper-soft w-4 text-[12px]">
                           {splitType === "exact"
                             ? currencySymbol(profile.currency)
-                            : "%"}
+                            : splitType === "percentage"
+                              ? "%"
+                              : "×"}
                         </span>
                       </span>
                     ) : null}
@@ -592,18 +828,35 @@ export default function AddExpense() {
               Summary
             </Heading>
 
-            <div className="mt-4 flex items-end justify-between gap-3">
-              <span className="paper-soft text-[13px]">Bill total</span>
-              <span
-                className="paper-ink text-[27px] leading-none"
-                style={{ fontFamily: "var(--plop-font-letter)", fontStyle: "italic" }}
-              >
-                {money(parsedAmount)}
-              </span>
-            </div>
-            <div className="paper-soft mt-2 flex items-center justify-between gap-3 border-b-2 border-dashed border-[var(--plop-periwinkle)] pb-3 text-[13px]">
-              <span>Your share</span>
-              <strong className="paper-ink">{money(yourShare)}</strong>
+            <div className="mt-4 grid gap-2 border-b-2 border-dashed border-[var(--plop-periwinkle)] pb-3 text-[13px]">
+              <div className="flex items-center justify-between gap-3">
+                <span className="paper-soft">Base amount</span>
+                <strong className="paper-ink">{money(parsedAmount)}</strong>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="paper-soft">Tax</span>
+                <strong className="paper-ink">{money(parsedTax)}</strong>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="paper-soft">Tip</span>
+                <strong className="paper-ink">{money(parsedTip)}</strong>
+              </div>
+              <div className="flex items-end justify-between gap-3 pt-1">
+                <span className="paper-soft text-[13px]">Bill total</span>
+                <span
+                  className="paper-ink text-[27px] leading-none"
+                  style={{
+                    fontFamily: "var(--plop-font-letter)",
+                    fontStyle: "italic",
+                  }}
+                >
+                  {money(billTotal)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="paper-soft">Your share</span>
+                <strong className="paper-ink">{money(yourShare)}</strong>
+              </div>
             </div>
 
             <div className="mt-4">
@@ -618,8 +871,10 @@ export default function AddExpense() {
             {splitType !== "equal" ? (
               <p className="paper-soft mt-3 text-[12px] leading-snug">
                 {splitType === "exact"
-                  ? `Assign every cent: ${money(exactTotal)} assigned of ${money(parsedAmount)}.`
-                  : `Percentages must total 100%. Currently ${percentTotal.toFixed(2)}%.`}
+                  ? `Assign every cent: ${money(exactTotal)} assigned of ${money(billTotal)}.`
+                  : splitType === "percentage"
+                    ? `Percentages must total 100%. Currently ${percentTotal.toFixed(2)}%.`
+                    : `Weights set each portion. Currently ${shareTotal.toFixed(2)} total shares.`}
               </p>
             ) : (
               <p className="paper-soft mt-3 text-[12px] leading-snug">
@@ -627,6 +882,14 @@ export default function AddExpense() {
                 the first people in the list.
               </p>
             )}
+
+            {splitIssues.length ? (
+              <div className="mt-3">
+                <Callout title="Check the split" tone="error">
+                  {splitIssues.join(" ")}
+                </Callout>
+              </div>
+            ) : null}
 
             {formError ? (
               <div className="mt-4">

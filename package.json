@@ -5,9 +5,11 @@
   "description": "Collaborative bill splitting UI MVP",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host 0.0.0.0",
+    "server": "node server/index.js",
+    "test": "node --test",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
     "@plop-ui/fonts": "^0.5.1",

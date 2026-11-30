@@ -11,3 +11,14 @@ createRoot(document.getElementById("root")).render(
     </AppProvider>
   </StrictMode>,
 );
+
+const enableServiceWorker =
+  import.meta.env.PROD || import.meta.env.VITE_ENABLE_SW === "1";
+
+if (enableServiceWorker && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // Offline shell is optional; the app still works online.
+    });
+  });
+}

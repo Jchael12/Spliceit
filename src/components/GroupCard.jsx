@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { AvatarStack, Sheet, Tag, seededTilt } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
-import { getGroupBalances, getGroupTotal } from "../lib/balances";
+import { getGroupBalances, getGroupMemberIds, getGroupTotal } from "../lib/balances";
 import BalanceTag from "./ui/BalanceTag";
 
 const EMOJI_BG = {
@@ -14,7 +14,7 @@ const EMOJI_BG = {
 
 export default function GroupCard({ group }) {
   const { expenses, settlements, users, currentUserId, money } = useApp();
-  const memberNames = group.memberIds
+  const memberNames = getGroupMemberIds(group)
     .map((id) => users.find((user) => user.id === id)?.name)
     .filter(Boolean);
   const total = getGroupTotal(group.id, expenses);

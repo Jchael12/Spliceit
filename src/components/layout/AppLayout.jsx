@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
   Bell,
   CircleDollarSign,
   HelpCircle,
@@ -11,7 +12,9 @@ import {
 } from "lucide-react";
 import { Avatar, Count, IconButton } from "@plop-ui/react";
 import { useApp } from "../../context/AppContext";
+import AccountSheet from "../AccountSheet";
 import HelpGuide from "../HelpGuide";
+import UndoBar from "../ui/UndoBar";
 import Logo from "./Logo";
 
 const HELP_KEY = "splitink.help.seen";
@@ -60,8 +63,9 @@ function NavItem({ item, unreadCount, onNavigate }) {
 
 export default function AppLayout() {
   const navigate = useNavigate();
-  const { unreadCount, currentUser } = useApp();
+  const { unreadCount, currentUser, storageError, auth } = useApp();
   const [helpOpen, setHelpOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   useEffect(() => {
     let seen = false;
@@ -124,9 +128,11 @@ export default function AppLayout() {
           <p className="chrome-soft mb-3 px-2 text-[12px] leading-snug">
             Split bills, keep friends. Every number adds up.
           </p>
-          <NavLink
-            to="/settings"
-            className="flex items-center gap-3 rounded-[14px] border-[2.5px] border-ink bg-[var(--plop-paper)] p-2.5 no-underline shadow-[3px_4px_0_var(--plop-shadow)]"
+          <button
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            aria-label="Open account"
+            className="flex w-full items-center gap-3 rounded-[14px] border-[2.5px] border-ink bg-[var(--plop-paper)] p-2.5 text-left shadow-[3px_4px_0_var(--plop-shadow)]"
           >
             <Avatar name={currentUser.name} size="sm" status="online" />
             <span className="min-w-0">
@@ -137,7 +143,7 @@ export default function AppLayout() {
                 {currentUser.email}
               </span>
             </span>
-          </NavLink>
+          </button>
         </div>
       </aside>
 
@@ -171,11 +177,38 @@ export default function AppLayout() {
             >
               <HelpCircle size={20} strokeWidth={2.2} aria-hidden="true" />
             </button>
-            <NavLink to="/settings" aria-label="Your profile">
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              aria-label="Open account"
+              className="grid h-10 w-10 place-items-center rounded-full border-[2.5px] border-ink bg-[var(--plop-paper)]"
+            >
               <Avatar name={currentUser.name} size="sm" />
-            </NavLink>
+            </button>
           </div>
         </header>
+
+        {storageError ? (
+          <div
+            role="alert"
+            className="mx-4 mt-4 flex items-start gap-2 rounded-[13px] border-[2.5px] border-ink bg-[var(--plop-mustard)] p-3 text-[13px] font-bold paper-ink shadow-[3px_4px_0_var(--plop-shadow)] sm:mx-6 lg:mx-8"
+          >
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>{storageError}</span>
+          </div>
+        ) : null}
+
+        {auth?.status === "error" ? (
+          <div
+            role="alert"
+            className="mx-4 mt-4 flex items-start gap-2 rounded-[13px] border-[2.5px] border-ink bg-[var(--plop-mustard)] p-3 text-[13px] font-bold paper-ink shadow-[3px_4px_0_var(--plop-shadow)] sm:mx-6 lg:mx-8"
+          >
+            <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              Cloud sync off. Changes stay on this device. Open account to retry.
+            </span>
+          </div>
+        ) : null}
 
         <main className="page-bottom-space mx-auto w-full max-w-[1180px] px-4 pb-6 pt-6 sm:px-6 sm:pt-8 lg:px-8 lg:pt-10">
           <Outlet />
@@ -207,6 +240,8 @@ export default function AppLayout() {
         </div>
       </nav>
 
+      <UndoBar />
+      <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} />
       <HelpGuide open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );

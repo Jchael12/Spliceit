@@ -1,10 +1,16 @@
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Avatar } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
+import { getActivityText } from "../lib/describe";
 import { firstName, relativeTime } from "../lib/format";
 
 export default function ActivityFeed({ entries, showGroup = true, emptyText }) {
-  const { users, groups } = useApp();
+  const { users, groups, expenses, currentUserId, money } = useApp();
+  const ctx = useMemo(
+    () => ({ users, groups, expenses, currentUserId, money }),
+    [currentUserId, expenses, groups, money, users],
+  );
 
   if (!entries.length) {
     return (
@@ -30,7 +36,7 @@ export default function ActivityFeed({ entries, showGroup = true, emptyText }) {
             <div className="min-w-0 flex-1">
               <p className="paper-ink m-0 text-[14px] leading-snug">
                 <strong>{firstName(user?.name) || "Someone"}</strong>{" "}
-                <span>{entry.text}</span>
+                <span>{getActivityText(entry, ctx)}</span>
               </p>
               <div className="paper-soft mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
                 <span>{relativeTime(entry.date)}</span>

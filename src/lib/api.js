@@ -1,0 +1,78 @@
+const TOKEN_KEY = "splitink.auth.token";
+
+export function getToken() {
+  try {
+    return window.localStorage.getItem(TOKEN_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token) {
+  try {
+    if (token) window.localStorage.setItem(TOKEN_KEY, token);
+    else window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Device-only mode still works when storage is unavailable.
+  }
+}
+
+export function clearToken() {
+  try {
+    window.localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Device-only mode still works when storage is unavailable.
+  }
+}
+
+export async function apiRequest(path, options = {}) {
+  const token = getToken();
+  const headers = {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(options.headers ?? {}),
+  };
+
+  const response = await fetch(`/api${path}`, {
+    ...options,
+    headers,
+  });
+  const text = await response.text();
+  const data = text ? JSON.parse(text) : null;
+
+  if (!response.ok) {
+    throw new Error(data?.error || `Request failed (${response.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  health: () => apiRequest("/health"),
+  register: (input) =>
+    apiRequest("/auth/register", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  login: (input) =>
+    apiRequest("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  me: () => apiRequest("/auth/me"),
+  getState: () => apiRequest("/state"),
+  putState: (state) =>
+    apiRequest("/state", {
+      method: "PUT",
+      body: JSON.stringify(state),
+    }),
+  createIntent: (intent) =>
+    apiRequest("/payments/intents", {
+      method: "POST",
+      body: JSON.stringify(intent),
+    }),
+  confirmIntent: (intentId) =>
+    apiRequest(`/payments/intents/${encodeURIComponent(intentId)}/confirm`, {
+      method: "POST",
+    }),
+  listIntents: () => apiRequest("/payments/intents"),
+};

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Button,
@@ -30,8 +30,15 @@ const CATEGORY_OPTIONS = [
   { value: "Other", label: "Other" },
 ];
 
-export default function CreateGroupModal({ open, onClose }) {
-  const { users, currentUserId, createGroup } = useApp();
+const toneFor = (category) => {
+  if (category === "Travel") return "mustard";
+  if (category === "Food") return "tomato";
+  if (category === "Work") return "periwinkle";
+  return "mint";
+};
+
+export default function CreateGroupModal({ open, onClose, group }) {
+  const { users, currentUserId, createGroup, updateGroup } = useApp();
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("🏠");
@@ -40,8 +47,32 @@ export default function CreateGroupModal({ open, onClose }) {
   const [memberIds, setMemberIds] = useState([]);
   const [error, setError] = useState("");
 
+  const editing = Boolean(group);
+
+  useEffect(() => {
+    if (!open) return;
+    setName(group?.name ?? "");
+    setEmoji(group?.emoji ?? "🏠");
+    setCategory(group?.category ?? "Home");
+    setDescription(group?.description ?? "");
+    setMemberIds(group?.memberIds ?? []);
+    setError("");
+  }, [open, group]);
+
+  const emojiOptions =
+    editing && group?.emoji && !EMOJI_OPTIONS.some((item) => item.value === group.emoji)
+      ? [{ value: group.emoji, label: `${group.emoji} Current` }, ...EMOJI_OPTIONS]
+      : EMOJI_OPTIONS;
+
+  const categoryOptions =
+    editing &&
+    group?.category &&
+    !CATEGORY_OPTIONS.some((item) => item.value === group.category)
+      ? [{ value: group.category, label: group.category }, ...CATEGORY_OPTIONS]
+      : CATEGORY_OPTIONS;
+
   const memberOptions = users
-    .filter((user) => user.id !== currentUserId)
+    .filter((user) => editing || user.id !== currentUserId)
     .map((user) => ({
       value: user.id,
       label: user.name,
@@ -70,34 +101,40 @@ export default function CreateGroupModal({ open, onClose }) {
       return;
     }
 
-    const group = createGroup({
+    const input = {
       name,
       emoji,
       category,
       description,
       memberIds,
-      tone:
-        category === "Travel"
-          ? "mustard"
-          : category === "Food"
-            ? "tomato"
-            : category === "Work"
-              ? "periwinkle"
-              : "mint",
-    });
+      tone: toneFor(category),
+    };
 
-    toast.success(`"${group.name}" is ready`, { burst: true });
+    if (group) {
+      updateGroup(group.id, input);
+      toast.success(`"${name.trim()}" updated`, { burst: true });
+      reset();
+      onClose?.();
+      return;
+    }
+
+    const created = createGroup(input);
+    toast.success(`"${created.name}" is ready`, { burst: true });
     reset();
     onClose?.();
-    navigate(`/groups/${group.id}`);
+    navigate(`/groups/${created.id}`);
   };
 
   return (
     <Modal
       open={open}
       onClose={close}
-      title="New group"
-      description="A little paper home for shared bills. Invite people now or later."
+      title={editing ? "Edit group" : "New group"}
+      description={
+        editing
+          ? "Rename or reshape this group."
+          : "A little paper home for shared bills. Invite people now or later."
+      }
     >
       <form onSubmit={handleSubmit} className="grid gap-4">
         <TextField
@@ -114,13 +151,13 @@ export default function CreateGroupModal({ open, onClose }) {
         <div className="grid gap-4 sm:grid-cols-2">
           <Select
             label="Icon"
-            options={EMOJI_OPTIONS}
+            options={emojiOptions}
             value={emoji}
             onValueChange={setEmoji}
           />
           <Select
             label="Category"
-            options={CATEGORY_OPTIONS}
+            options={categoryOptions}
             value={category}
             onValueChange={setCategory}
           />
@@ -135,16 +172,23 @@ export default function CreateGroupModal({ open, onClose }) {
           maxLength={120}
         />
 
-        <MultiSelect
-          label="Invite members"
-          options={memberOptions}
-          value={memberIds}
-          onValueChange={setMemberIds}
-          placeholder="Pick people to invite"
-          hint="You are added automatically."
-          searchable
-          searchLabel="Search people"
-        />
+        {editing ? (
+          <p className="paper-soft m-0 rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)] p-3 text-[13px]">
+            Manage members from the group page. Names, icons and descriptions
+            edit here.
+          </p>
+        ) : (
+          <MultiSelect
+            label="Invite members"
+            options={memberOptions}
+            value={memberIds}
+            onValueChange={setMemberIds}
+            placeholder="Pick people to invite"
+            hint="You are added automatically."
+            searchable
+            searchLabel="Search people"
+          />
+        )}
 
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <Button
@@ -153,7 +197,7 @@ export default function CreateGroupModal({ open, onClose }) {
             iconLeft={<Plus size={18} />}
             buddy="peek"
           >
-            Create group
+            {editing ? "Save changes" : "Create group"}
           </Button>
           <Button type="button" variant="plain" onClick={close}>
             Cancel

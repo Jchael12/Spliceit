@@ -188,3 +188,40 @@ body {
   appearance: textfield;
   -moz-appearance: textfield;
 }
+
+/* Mobile-first input and touch behaviour. */
+html,
+body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role="button"],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+@media (max-width: 1023px) {
+  header {
+    padding-top: calc(0.625rem + env(safe-area-inset-top));
+  }
+
+  nav button,
+  nav a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}

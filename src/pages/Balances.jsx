@@ -4,8 +4,11 @@ import {
   ArrowRight,
   CircleDollarSign,
   HandCoins,
+  Pencil,
   Plus,
   ReceiptText,
+  Send,
+  Trash2,
   Users,
 } from "lucide-react";
 import {
@@ -19,6 +22,7 @@ import {
   Tab,
   TabPanel,
   Tag,
+  toast,
 } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
 import {
@@ -26,8 +30,9 @@ import {
   getSuggestedTransfers,
   getUserGroupSummary,
 } from "../lib/balances";
-import { formatDate, formatLongDate, relativeTime } from "../lib/format";
+import { formatDate, relativeTime } from "../lib/format";
 import PageHeader from "../components/ui/PageHeader";
+import PaymentSheet from "../components/PaymentSheet";
 import StatCard from "../components/StatCard";
 import BalanceTag from "../components/ui/BalanceTag";
 import Modal from "../components/ui/Modal";
@@ -35,18 +40,31 @@ import SettleUpForm from "../components/SettleUpForm";
 
 export default function Balances() {
   const {
-    groupsForUser,
+    groups,
     expenses,
     settlements,
     users,
     currentUserId,
     money,
+    deleteSettlement,
   } = useApp();
   const [settleOpen, setSettleOpen] = useState(false);
   const [preset, setPreset] = useState(null);
+  const [editingSettlement, setEditingSettlement] = useState(null);
+  const [paymentRequest, setPaymentRequest] = useState(null);
+
+  const historyGroups = useMemo(
+    () =>
+      groups.filter(
+        (group) =>
+          group.memberIds.includes(currentUserId) ||
+          (group.formerMemberIds ?? []).includes(currentUserId),
+      ),
+    [currentUserId, groups],
+  );
 
   const summary = getUserGroupSummary(
-    groupsForUser,
+    historyGroups,
     expenses,
     settlements,
     currentUserId,
@@ -54,7 +72,7 @@ export default function Balances() {
 
   const groupRows = useMemo(
     () =>
-      groupsForUser.map((group) => {
+      historyGroups.map((group) => {
         const balances = getGroupBalances(group, expenses, settlements);
         return {
           group,
@@ -63,11 +81,11 @@ export default function Balances() {
           yourBalance: balances[currentUserId] ?? 0,
         };
       }),
-    [currentUserId, expenses, groupsForUser, settlements],
+    [currentUserId, expenses, historyGroups, settlements],
   );
 
   const openGroups = groupRows.filter((row) => row.transfers.length > 0);
-  const groupIds = new Set(groupsForUser.map((group) => group.id));
+  const groupIds = new Set(historyGroups.map((group) => group.id));
   const visibleSettlements = settlements
     .filter((settlement) => groupIds.has(settlement.groupId))
     .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -80,6 +98,19 @@ export default function Balances() {
   const openSettle = (nextPreset = null) => {
     setPreset(nextPreset);
     setSettleOpen(true);
+  };
+
+  const openPayment = (transfer, group) => {
+    setPaymentRequest({ transfer, group });
+  };
+
+  const handleDeleteSettlement = (settlement) => {
+    const confirmed = window.confirm(
+      "Delete this settlement record? This will change the balances shown across your groups.",
+    );
+    if (!confirmed) return;
+    deleteSettlement(settlement.id);
+    toast.success("Settlement deleted");
   };
 
   return (
@@ -202,21 +233,31 @@ export default function Balances() {
                             <Tag tone="mint" tilt={index % 2 ? -1 : 1}>
                               {money(transfer.amount)}
                             </Tag>
-                            <Button
-                              variant="plain"
-                              size="sm"
-                              iconLeft={<Plus size={14} />}
-                              onClick={() =>
-                                openSettle({
-                                  groupId: group.id,
-                                  from: transfer.from,
-                                  to: transfer.to,
-                                  amount: transfer.amount,
-                                })
-                              }
-                            >
-                              Record
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                variant="plain"
+                                size="sm"
+                                iconLeft={<Plus size={14} />}
+                                onClick={() =>
+                                  openSettle({
+                                    groupId: group.id,
+                                    from: transfer.from,
+                                    to: transfer.to,
+                                    amount: transfer.amount,
+                                  })
+                                }
+                              >
+                                Record
+                              </Button>
+                              <Button
+                                variant="mint"
+                                size="sm"
+                                iconLeft={<Send size={14} />}
+                                onClick={() => openPayment(transfer, group)}
+                              >
+                                Pay
+                              </Button>
+                            </div>
                           </li>
                         );
                       })}
@@ -245,7 +286,7 @@ export default function Balances() {
               {visibleSettlements.length ? (
                 <ul className="mt-4 grid list-none gap-0 p-0">
                   {visibleSettlements.map((settlement) => {
-                    const group = groupsForUser.find(
+                    const group = historyGroups.find(
                       (item) => item.id === settlement.groupId,
                     );
                     const from = users.find((user) => user.id === settlement.from);
@@ -284,6 +325,43 @@ export default function Balances() {
                         <span className="paper-soft shrink-0 text-[11px]">
                           {relativeTime(settlement.date)}
                         </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {settlement.from === currentUserId && group ? (
+                            <Button
+                              variant="mint"
+                              size="sm"
+                              iconLeft={<Send size={14} />}
+                              onClick={() =>
+                                openPayment(
+                                  {
+                                    from: settlement.from,
+                                    to: settlement.to,
+                                    amount: settlement.amount,
+                                  },
+                                  group,
+                                )
+                              }
+                            >
+                              Pay
+                            </Button>
+                          ) : null}
+                          <Button
+                            variant="plain"
+                            size="sm"
+                            aria-label="Edit settlement"
+                            onClick={() => setEditingSettlement(settlement)}
+                          >
+                            <Pencil size={14} />
+                          </Button>
+                          <Button
+                            variant="plain"
+                            size="sm"
+                            aria-label="Delete settlement"
+                            onClick={() => handleDeleteSettlement(settlement)}
+                          >
+                            <Trash2 size={14} />
+                          </Button>
+                        </div>
                       </li>
                     );
                   })}
@@ -308,14 +386,39 @@ export default function Balances() {
         description="Payments update the balances straight away, for everyone."
       >
         <SettleUpForm
-          defaultGroupId={groupsForUser[0]?.id}
+          availableGroups={historyGroups}
+          defaultGroupId={historyGroups[0]?.id}
           preset={preset}
           onDone={() => setSettleOpen(false)}
         />
       </Modal>
 
+      <Modal
+        open={Boolean(editingSettlement)}
+        onClose={() => setEditingSettlement(null)}
+        title="Edit settlement"
+        description="Update this payment record."
+      >
+        {editingSettlement ? (
+          <SettleUpForm
+            key={editingSettlement.id}
+            availableGroups={historyGroups}
+            defaultGroupId={editingSettlement.groupId}
+            settlement={editingSettlement}
+            onDone={() => setEditingSettlement(null)}
+          />
+        ) : null}
+      </Modal>
+
+      <PaymentSheet
+        open={Boolean(paymentRequest)}
+        onClose={() => setPaymentRequest(null)}
+        transfer={paymentRequest?.transfer}
+        group={paymentRequest?.group}
+      />
+
       <p className="soft mt-8 text-center text-[12px]">
-        Balances are calculated from mock expenses. No real money moves here.
+        Balances use PHP. No real money moves here.
       </p>
     </>
   );

@@ -55,7 +55,8 @@ const STEPS = [
     icon: ReceiptText,
     bullets: [
       "Choose who paid and who is included in the split.",
-      "Split equally, by exact amounts, or by percentage.",
+      "Split equally, by exact amounts, by percentage, or by weighted shares.",
+      "Add tax, tip, recurring bills, or a receipt photo when the bill needs it.",
       "Add a note, then comment on the bill when questions come up.",
     ],
   },
@@ -80,7 +81,7 @@ const STEPS = [
     bullets: [
       "Accept or decline group invites from Notifications.",
       "Mark items read as you clear the pile.",
-      "Switch currency or paper surface in Settings. Refreshing resets the demo data.",
+      "PHP is the only currency. Your changes stay on this device.",
     ],
   },
 ];
@@ -179,10 +180,10 @@ function GroupsVisual() {
 
 function ExpenseVisual() {
   const people = [
-    ["Maya Chen", "$31.20"],
-    ["Jonas Weber", "$31.20"],
-    ["Priya Nair", "$31.20"],
-    ["Sam Rivera", "$31.20"],
+    ["Maya Chen", "₱31.20"],
+    ["Jonas Weber", "₱31.20"],
+    ["Priya Nair", "₱31.20"],
+    ["Sam Rivera", "₱31.20"],
   ];
 
   return (
@@ -192,7 +193,7 @@ function ExpenseVisual() {
           <p className="paper-ink text-[13px] font-bold">Sunday brunch</p>
           <p className="paper-soft text-[10px]">Maya paid · Nov 15</p>
         </div>
-        <span className="paper-ink shrink-0 text-[14px] font-bold">$124.80</span>
+        <span className="paper-ink shrink-0 text-[14px] font-bold">₱124.80</span>
       </div>
 
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -231,7 +232,7 @@ function BalancesVisual() {
           <Avatar name="Sam Rivera" size="sm" />
           <ArrowRight size={15} aria-hidden="true" className="paper-soft" />
           <Avatar name="Maya Chen" size="sm" />
-          <span className="paper-ink ml-auto text-[13px] font-bold">$28.40</span>
+          <span className="paper-ink ml-auto text-[13px] font-bold">₱28.40</span>
         </div>
         <p className="paper-soft mt-1 text-[10px] font-bold">Sam pays Maya</p>
       </div>
@@ -268,7 +269,7 @@ function NotificationsVisual() {
       icon: HandCoins,
       tone: "mint",
       title: "Settlement",
-      text: "Priya paid you $30.00",
+      text: "Priya paid you ₱30.00",
     },
   ];
 

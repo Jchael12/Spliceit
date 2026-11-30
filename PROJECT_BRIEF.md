@@ -1,0 +1,249 @@
+# SplitInk Project Brief
+
+## Purpose
+
+SplitInk is a mobile-first bill-splitting app for groups. It keeps groups, expenses, balances, settlements, activity, and notifications in one paper-themed workspace.
+
+Every amount is Philippine peso (PHP). Other currencies are not supported.
+
+## Current status
+
+- Phases 0–7 are implemented.
+- Phase 8 scope is not defined in the repository.
+- Working tree is uncommitted.
+- `npm test`: 17/17 passing.
+- `npm run build`: passing.
+- API, auth, state sync, signed webhook, and payment intent smoke tests passed.
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| UI | React 19, React Router 7 |
+| Styling | Tailwind CSS 4, PlopUI 0.14 |
+| Icons | Lucide React |
+| Build | Vite 8 |
+| Tests | Node built-in test runner |
+| Backend | Node built-ins only: `http`, `fs`, `crypto` |
+| Database | JSON file at `server/data/splitink.json` |
+| Persistence | `localStorage` plus optional cloud sync |
+| Mobile shell | PWA manifest, icons, service worker |
+| Runtime | Node.js 20+; developed with v26.13.1 |
+
+Notes:
+
+- Project modal wrapper uses PlopUI `Sheet`; `@plop-ui/react` has no `Modal` export.
+- No external database, ORM, auth library, or payment SDK.
+- API and Vite bind `0.0.0.0` for phone access over LAN.
+
+## Specifications
+
+### Functional
+
+- Groups: create, edit, delete, add member, remove member, restore member.
+- Invitations: pending members stay outside `memberIds`; Accept adds membership; Decline removes invite.
+- Expenses: create, edit, delete, comments, edit comment, delete comment.
+- Splits: equal, exact amount, percentage, weighted shares.
+- Extras: tax, tip, recurrence, client-side receipt photos.
+- Balances: derived from expenses and settlements; suggested transfers simplify debt.
+- Settlements: create, edit, delete; balances update immediately.
+- Notifications: structured types, targeted filter, unread tabs, mark read, mark all read.
+- Insights: six-month window, monthly spend, category breakdown, top payers, aging debts.
+- Filters: expense search, category, payer, sort.
+- Undo: destructive deletes and member removal.
+- Accounts: optional cloud sign-in and registration; device-only mode stays local.
+- Payments: demo payment requests for GCash, Maya, PayPal, bank transfer, and cash.
+- PWA: installable shell with offline app caching.
+
+### Non-functional
+
+- Mobile-first layout with stacked controls and large tap targets.
+- `viewport-fit=cover`, safe-area padding, and 16 px inputs to avoid iOS zoom.
+- PHP-only formatting across UI, seed data, tests, and server validation.
+- Local state capped at 4 MB.
+- Receipt photo capped at 300 KB each and 2 MB total.
+- Visible banner when device storage cannot save.
+- Cloud sync writes are debounced 600 ms.
+- Payment intents refresh from server every 30 seconds.
+- No real money movement.
+
+## Needs and constraints
+
+- Node.js and npm installed.
+- Phone and computer on same Wi-Fi for device testing.
+- `PAYMENT_WEBHOOK_SECRET` required when `NODE_ENV=production`.
+- Cloud accounts are optional. Payment demo works without a gateway account.
+- State schema changes require a new version key and migration path.
+
+Security warning:
+
+This backend is a demo implementation with a local JSON file and demo auth. Do not use real passwords or real money. Production needs TLS, hardened auth, rate limits, a real database, and a real payment provider.
+
+## Architecture
+
+```text
+React pages/components
+        |
+        v
+AppContext (single client store)
+        |
+        +--> localStorage: splitink.state.v3
+        |
+        +--> src/lib/api.js
+                |
+                v
+        /api on server/index.js
+                |
+                +--> server/data/splitink.json
+                +--> tokens, users, states, intents
+                +--> signed payment webhook
+```
+
+### Frontend structure
+
+| Path | Role |
+| --- | --- |
+| `src/App.jsx` | Routes and theme shell |
+| `src/context/AppContext.jsx` | State, actions, auth bridge, sync, undo |
+| `src/lib/balances.js` | Split math, balances, transfers |
+| `src/lib/format.js` | PHP money, dates, receipts, payment methods |
+| `src/lib/describe.js` | Activity and notification text |
+| `src/lib/insights.js` | Dashboard insights |
+| `src/lib/api.js` | Bearer-token API client |
+| `src/pages/` | Routed screens |
+| `src/components/` | Shared UI, forms, sheets, cards |
+| `public/` | PWA manifest, icons, service worker |
+
+### State model
+
+```js
+{
+  version: 3,
+  groups: [],
+  expenses: [],
+  settlements: [],
+  activity: [],
+  notifications: [],
+  paymentIntents: [],
+  profile: { id: "u1", currency: "PHP" }
+}
+```
+
+Keys:
+
+- `splitink.state.v3`: app state.
+- `splitink.sync.dirty`: unsynced local edits.
+- `splitink.auth.token`: bearer token.
+- `splitink.theme`: theme preference.
+- `splitink.help.seen`: first-run guide flag.
+
+Sync rules:
+
+- Local writes happen first.
+- Cloud writes only after sign-in.
+- Dirty local edits block sign-in so remote state cannot overwrite them.
+- In-flight PUT results are generation-checked; stale responses cannot clear dirty state.
+- Reset demo signs out and restores seed data.
+- Webhook status changes cannot overwrite local terminal paid or cancelled intents.
+
+### API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Health check |
+| `POST` | `/api/auth/register` | Create account with state seed |
+| `POST` | `/api/auth/login` | Sign in |
+| `GET` | `/api/auth/me` | Current user |
+| `GET` | `/api/state` | Read cloud state |
+| `PUT` | `/api/state` | Save cloud state |
+| `POST` | `/api/payments/intents` | Create intent |
+| `POST` | `/api/payments/intents/:id/confirm` | Mark intent paid |
+| `GET` | `/api/payments/intents` | List intents |
+| `POST` | `/api/payments/webhook` | Signed provider callback |
+
+Payment flow:
+
+1. User opens Pay from Balances or GroupDetail.
+2. Client creates local intent and posts it to `/api/payments/intents`.
+3. Provider link opens for GCash, Maya, PayPal, or bank transfer. Cash shows in-person hint.
+4. Mark paid writes a settlement and updates balances.
+5. Webhook can mark pending intents paid or cancelled using HMAC SHA256.
+6. Terminal intent status is preserved; duplicate create posts cannot reset paid to pending.
+
+## Instructions
+
+### First run
+
+```bash
+npm install
+npm run server
+```
+
+Second terminal:
+
+```bash
+npm run dev
+```
+
+Open the URL printed by Vite. Use the LAN URL for phone testing. Example: `http://192.168.1.12:5173`.
+
+### Vercel deployment
+
+`vercel.json` builds Vite into `dist` and rewrites client routes to `/index.html`.
+The phone opens the public HTTPS URL. No LAN setup is needed.
+
+```bash
+npx vercel --prod
+```
+
+The Vercel build is device-only. `api/[...path].js` serves `/api/health` and
+returns `501` for auth, state, and payment endpoints. Cloud sync needs a
+database-backed API before Phase 8 if it must work on Vercel.
+
+### Checks
+
+```bash
+npm test
+npm run build
+npm run preview
+```
+
+### Production-style API
+
+```bash
+export PAYMENT_WEBHOOK_SECRET="replace-with-random-secret"
+NODE_ENV=production npm run server
+npm run build
+npm run preview
+```
+
+Webhook signature header: `x-payment-signature: sha256=<HMAC_SHA256(rawBody)>`.
+
+### App usage
+
+- Start in device-only mode or create a cloud account from `/login`.
+- Create group, add members, add expense, then settle from Balances.
+- Open Account for Sync now, Sign in, or Sign out.
+- Settings has Reset demo, theme, surface, profile, and notification preferences.
+- Removed members keep historical balances visible on Balances and can be restored.
+
+## Before Phase 8
+
+Decide these items first:
+
+1. Phase 8 goal and acceptance criteria.
+2. Whether backend must leave demo status.
+3. Whether invitations need per-account delivery.
+4. Whether real payment gateway integration is allowed.
+5. Deployment target, HTTPS, and reverse proxy.
+6. Migration plan from state version 3.
+7. Device test checklist for final sign-off.
+
+Known demo limits:
+
+- Invitations are stored in the creator's state, not delivered into another account's state.
+- Provider links open provider homepages, not real checkout sessions.
+- JSON file DB is single-process and demo-grade.
+- No password reset, email verification, rate limits, or account recovery.
+- Webhook secret is random per start in development.
+- Vercel static deployment has no cloud sync or payment API.

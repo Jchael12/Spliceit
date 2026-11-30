@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Bell,
   Check,
@@ -6,6 +6,7 @@ import {
   Monitor,
   Moon,
   Palette,
+  RotateCcw,
   Save,
   Sun,
   UserRound,
@@ -15,23 +16,15 @@ import {
   Button,
   Callout,
   Heading,
-  Select,
   Sheet,
   Switch,
   Tag,
   TextField,
   toast,
 } from "@plop-ui/react";
+import { seedProfile } from "../data/mockData";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/ui/PageHeader";
-
-const CURRENCIES = [
-  { value: "USD", label: "USD - US dollar" },
-  { value: "EUR", label: "EUR - Euro" },
-  { value: "GBP", label: "GBP - British pound" },
-  { value: "PHP", label: "PHP - Philippine Peso" },
-  { value: "AUD", label: "AUD - Australian dollar" },
-];
 
 const THEMES = [
   { value: "light", label: "Light", icon: Sun },
@@ -51,6 +44,16 @@ const SURFACES = [
   swatch: surface.swatch,
 }));
 
+const formFromProfile = (source) => ({
+  name: source.name,
+  email: source.email,
+  surface: source.surface,
+  notifyExpenses: source.notifyExpenses,
+  notifyComments: source.notifyComments,
+  notifySettlements: source.notifySettlements,
+  weeklySummary: source.weeklySummary,
+});
+
 export default function Settings() {
   const {
     profile,
@@ -61,17 +64,13 @@ export default function Settings() {
     notifications,
     theme,
     setTheme,
+    resetDemo,
   } = useApp();
-  const [form, setForm] = useState({
-    name: profile.name,
-    email: profile.email,
-    currency: profile.currency,
-    surface: profile.surface,
-    notifyExpenses: profile.notifyExpenses,
-    notifyComments: profile.notifyComments,
-    notifySettlements: profile.notifySettlements,
-    weeklySummary: profile.weeklySummary,
-  });
+  const [form, setForm] = useState(() => formFromProfile(profile));
+
+  useEffect(() => {
+    setForm(formFromProfile(profile));
+  }, [profile]);
 
   const update = (key, value) => {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -89,6 +88,16 @@ export default function Settings() {
       email: form.email.trim(),
     });
     toast.success("Settings saved", { burst: true });
+  };
+
+  const handleReset = () => {
+    const confirmed = window.confirm(
+      "Reset the demo data and restore all seed groups, expenses, settlements, activity, notifications and profile settings?",
+    );
+    if (!confirmed) return;
+    resetDemo();
+    setForm(formFromProfile(seedProfile));
+    toast.success("Demo data reset", { burst: true });
   };
 
   const paidCount = expenses.filter(
@@ -158,14 +167,13 @@ export default function Settings() {
                 maxLength={80}
                 required
               />
-              <div className="sm:col-span-2">
-                <Select
-                  label="Currency"
-                  options={CURRENCIES}
-                  value={form.currency}
-                  onValueChange={(value) => update("currency", value)}
-                  hint="Used for every amount in the app."
-                />
+              <div className="sm:col-span-2 rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)] p-3">
+                <p className="paper-ink m-0 text-[13px]">
+                  Currency: Philippine peso (PHP)
+                </p>
+                <p className="paper-soft mt-1 text-[12px]">
+                  SplitInk uses one currency for every amount.
+                </p>
               </div>
             </div>
 
@@ -361,14 +369,31 @@ export default function Settings() {
             </div>
           </Sheet>
 
-          <Callout
-            title="A real app would need a backend"
-            tone="info"
-            buddy={false}
-          >
-            This frontend keeps everything in memory. Refreshing the page resets
-            the demo data. Sign-in, payments and email are intentionally left
-            out.
+          <Sheet tape="tomato" className="sheet-compact">
+            <div className="flex items-center gap-2">
+              <RotateCcw size={20} aria-hidden="true" />
+              <Heading level={3} scribble={false} writeOn={false}>
+                Demo data
+              </Heading>
+            </div>
+            <p className="paper-soft mt-1 text-[13px]">
+              Start over with the original groups, bills and payments.
+            </p>
+            <div className="mt-4">
+              <Button
+                type="button"
+                variant="tomato"
+                iconLeft={<RotateCcw size={17} />}
+                onClick={handleReset}
+              >
+                Reset demo
+              </Button>
+            </div>
+          </Sheet>
+
+          <Callout title="Saved on this device" tone="info" buddy={false}>
+            Changes now stay on this device. Refreshing no longer resets them.
+            Reset demo restores the seed data.
           </Callout>
 
           <div className="flex items-center justify-center gap-2 text-[12px] soft">

@@ -1,9 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftRight,
   HandCoins,
   MoreHorizontal,
+  Pencil,
   Plus,
   ReceiptText,
   Trash2,
@@ -29,12 +30,14 @@ import {
 } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
 import {
+  getExpenseTotal,
   getGroupBalances,
   getGroupTotal,
   getSuggestedTransfers,
 } from "../lib/balances";
 import { formatDate, formatLongDate, relativeTime } from "../lib/format";
 import PageHeader from "../components/ui/PageHeader";
+import PaymentSheet from "../components/PaymentSheet";
 import StatCard from "../components/StatCard";
 import ExpenseCard from "../components/ExpenseCard";
 import ActivityFeed from "../components/ActivityFeed";
@@ -42,6 +45,13 @@ import BalanceTag from "../components/ui/BalanceTag";
 import Modal from "../components/ui/Modal";
 import RouterLink from "../components/ui/RouterLink";
 import SettleUpForm from "../components/SettleUpForm";
+import CreateGroupModal from "../components/CreateGroupModal";
+
+const INTENT_STATUS_TONES = {
+  pending: "mustard",
+  paid: "mint",
+  failed: "tomato",
+};
 
 export default function GroupDetail() {
   const { groupId } = useParams();
@@ -54,12 +64,32 @@ export default function GroupDetail() {
     activity,
     currentUserId,
     money,
+    getUser,
+    paymentIntents,
+    confirmPaymentIntent,
     deleteGroup,
     addGroupMember,
+    removeGroupMember,
+    restoreGroupMember,
+    deleteSettlement,
   } = useApp();
 
   const [settleOpen, setSettleOpen] = useState(false);
   const [memberOpen, setMemberOpen] = useState(false);
+  const [editGroupOpen, setEditGroupOpen] = useState(false);
+  const [editingSettlement, setEditingSettlement] = useState(null);
+  const [paymentRequest, setPaymentRequest] = useState(null);
+  const [expenseSearch, setExpenseSearch] = useState("");
+  const [expenseCategory, setExpenseCategory] = useState("all");
+  const [expensePayer, setExpensePayer] = useState("all");
+  const [expenseSort, setExpenseSort] = useState("newest");
+
+  useEffect(() => {
+    setExpenseSearch("");
+    setExpenseCategory("all");
+    setExpensePayer("all");
+    setExpenseSort("newest");
+  }, [groupId]);
 
   const group = groups.find((item) => item.id === groupId);
   const isMember = group?.memberIds.includes(currentUserId);
@@ -85,6 +115,13 @@ export default function GroupDetail() {
         .sort((a, b) => new Date(b.date) - new Date(a.date)),
     [activity, groupId],
   );
+  const groupPaymentIntents = useMemo(
+    () =>
+      (paymentIntents ?? [])
+        .filter((intent) => intent.groupId === groupId)
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)),
+    [groupId, paymentIntents],
+  );
 
   if (!group || !isMember) {
     return (
@@ -100,9 +137,13 @@ export default function GroupDetail() {
     );
   }
 
-  const members = group.memberIds
+  const activeMembers = group.memberIds
     .map((id) => users.find((user) => user.id === id))
     .filter(Boolean);
+  const formerMembers = (group.formerMemberIds ?? [])
+    .map((id) => users.find((user) => user.id === id))
+    .filter(Boolean);
+  const members = [...activeMembers, ...formerMembers];
   const balances = getGroupBalances(group, expenses, settlements);
   const transfers = getSuggestedTransfers(balances);
   const yourBalance = balances[currentUserId] ?? 0;
@@ -120,6 +161,36 @@ export default function GroupDetail() {
       }
     : { groupId: group.id };
 
+  const expenseCategories = useMemo(
+    () =>
+      Array.from(new Set(groupExpenses.map((expense) => expense.category))).sort(),
+    [groupExpenses],
+  );
+  const expensePayers = useMemo(
+    () =>
+      activeMembers.filter((member) =>
+        groupExpenses.some((expense) => expense.paidBy === member.id),
+      ),
+    [activeMembers, groupExpenses],
+  );
+  const filteredExpenses = useMemo(() => {
+    const query = expenseSearch.trim().toLowerCase();
+    const rows = groupExpenses.filter((expense) => {
+      if (expenseCategory !== "all" && expense.category !== expenseCategory) return false;
+      if (expensePayer !== "all" && expense.paidBy !== expensePayer) return false;
+      if (!query) return true;
+      const haystack = `${expense.title} ${expense.notes ?? ""}`.toLowerCase();
+      return haystack.includes(query);
+    });
+    rows.sort((a, b) => {
+      if (expenseSort === "oldest") return new Date(a.date) - new Date(b.date);
+      if (expenseSort === "highest") return getExpenseTotal(b) - getExpenseTotal(a);
+      if (expenseSort === "lowest") return getExpenseTotal(a) - getExpenseTotal(b);
+      return new Date(b.date) - new Date(a.date);
+    });
+    return rows;
+  }, [expenseCategory, expensePayer, expenseSearch, expenseSort, groupExpenses]);
+
   const handleDelete = () => {
     const confirmed = window.confirm(
       `Delete "${group.name}"? Its expenses, settlements and activity will be removed from this demo.`,
@@ -128,6 +199,24 @@ export default function GroupDetail() {
     deleteGroup(group.id);
     toast.success(`"${group.name}" was deleted`);
     navigate("/groups");
+  };
+
+  const handleDeleteSettlement = (settlement) => {
+    const confirmed = window.confirm(
+      "Delete this settlement record? This will change the balances shown for this group.",
+    );
+    if (!confirmed) return;
+    deleteSettlement(settlement.id);
+    toast.success("Settlement deleted");
+  };
+
+  const openPayment = (transfer) => {
+    setPaymentRequest({ transfer, group });
+  };
+
+  const handleConfirmIntent = (intent) => {
+    confirmPaymentIntent(intent.id);
+    toast.success("Payment marked as paid", { burst: true });
   };
 
   return (
@@ -211,7 +300,12 @@ export default function GroupDetail() {
             align="end"
             items={[
               {
-                label: "Add member",
+                label: "Edit group",
+                icon: <Pencil size={17} />,
+                onSelect: () => setEditGroupOpen(true),
+              },
+              {
+                label: "Manage members",
                 icon: <UserPlus size={17} />,
                 onSelect: () => setMemberOpen(true),
               },
@@ -288,17 +382,75 @@ export default function GroupDetail() {
                 Add expense
               </Button>
             </div>
-            {groupExpenses.length ? (
+
+            <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="grid gap-1 text-[12px] font-bold">
+                <span className="paper-soft uppercase tracking-wide">Search</span>
+                <input
+                  type="search"
+                  value={expenseSearch}
+                  onChange={(event) => setExpenseSearch(event.target.value)}
+                  placeholder="Title or notes"
+                  className="w-full border-[2.5px] border-ink bg-[var(--plop-paper)] px-3 py-2 text-sm font-normal paper-ink shadow-[2px_3px_0_var(--plop-shadow)]"
+                />
+              </label>
+              <Select
+                label="Category"
+                value={expenseCategory}
+                onValueChange={setExpenseCategory}
+                options={[
+                  { value: "all", label: "All categories" },
+                  ...expenseCategories.map((category) => ({
+                    value: category,
+                    label: category,
+                  })),
+                ]}
+              />
+              <Select
+                label="Payer"
+                value={expensePayer}
+                onValueChange={setExpensePayer}
+                options={[
+                  { value: "all", label: "All payers" },
+                  ...expensePayers.map((member) => ({
+                    value: member.id,
+                    label: member.name,
+                    lead: { avatar: member.name },
+                  })),
+                ]}
+              />
+              <Select
+                label="Sort"
+                value={expenseSort}
+                onValueChange={setExpenseSort}
+                options={[
+                  { value: "newest", label: "Newest" },
+                  { value: "oldest", label: "Oldest" },
+                  { value: "highest", label: "Highest" },
+                  { value: "lowest", label: "Lowest" },
+                ]}
+              />
+            </div>
+
+            <p className="paper-soft mb-4 text-[12px]">
+              {filteredExpenses.length} {filteredExpenses.length === 1 ? "expense" : "expenses"}
+              {filteredExpenses.length !== groupExpenses.length
+                ? ` of ${groupExpenses.length}`
+                : ""}
+            </p>
+
+            {filteredExpenses.length ? (
               <div className="grid gap-4 xl:grid-cols-2">
-                {groupExpenses.map((expense) => (
+                {filteredExpenses.map((expense) => (
                   <ExpenseCard key={expense.id} expense={expense} />
                 ))}
               </div>
             ) : (
               <Sheet tape="none" className="sheet-compact">
                 <EmptyState>
-                  No expenses yet. Add the first bill and SplitInk will do the
-                  maths.
+                  {groupExpenses.length
+                    ? "No expenses match these filters."
+                    : "No expenses yet. Add the first bill and SplitInk will do the maths."}
                 </EmptyState>
               </Sheet>
             )}
@@ -313,10 +465,16 @@ export default function GroupDetail() {
                 <ul className="mt-4 grid list-none gap-2 p-0">
                   {members
                     .slice()
-                    .sort((a, b) => (balances[b.id] ?? 0) - (balances[a.id] ?? 0))
+                    .sort((a, b) => {
+                      const aFormer = (group.formerMemberIds ?? []).includes(a.id) ? 1 : 0;
+                      const bFormer = (group.formerMemberIds ?? []).includes(b.id) ? 1 : 0;
+                      if (aFormer !== bFormer) return aFormer - bFormer;
+                      return (balances[b.id] ?? 0) - (balances[a.id] ?? 0);
+                    })
                     .map((member) => {
                       const value = balances[member.id] ?? 0;
                       const settled = Math.abs(value) < 0.005;
+                      const former = (group.formerMemberIds ?? []).includes(member.id);
                       return (
                         <li
                           key={member.id}
@@ -330,6 +488,11 @@ export default function GroupDetail() {
                           <span className="paper-ink min-w-0 flex-1 truncate text-sm font-bold">
                             {member.name}
                             {member.id === currentUserId ? " (you)" : ""}
+                            {former ? (
+                              <Tag tone="ink" tilt={0} className="ml-2">
+                                Former
+                              </Tag>
+                            ) : null}
                           </span>
                           <span
                             className="paper-ink text-sm font-bold"
@@ -374,11 +537,19 @@ export default function GroupDetail() {
                               <strong>{from?.name}</strong> pays{" "}
                               <strong>{to?.name}</strong>
                             </span>
-                            <span className="ml-auto">
+                            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                               <Tag tone="mint" tilt={1}>
                                 {money(transfer.amount)}
                               </Tag>
-                            </span>
+                              <Button
+                                variant="mint"
+                                size="sm"
+                                iconLeft={<HandCoins size={14} />}
+                                onClick={() => openPayment(transfer)}
+                              >
+                                Pay
+                              </Button>
+                            </div>
                           </li>
                         );
                       })}
@@ -423,6 +594,24 @@ export default function GroupDetail() {
                             <span className="paper-ink text-sm font-bold">
                               {money(settlement.amount)}
                             </span>
+                            <div className="flex items-center gap-1">
+                              <Button
+                                variant="plain"
+                                size="sm"
+                                aria-label="Edit settlement"
+                                onClick={() => setEditingSettlement(settlement)}
+                              >
+                                <Pencil size={14} />
+                              </Button>
+                              <Button
+                                variant="plain"
+                                size="sm"
+                                aria-label="Delete settlement"
+                                onClick={() => handleDeleteSettlement(settlement)}
+                              >
+                                <Trash2 size={14} />
+                              </Button>
+                            </div>
                           </li>
                         );
                       })}
@@ -430,6 +619,54 @@ export default function GroupDetail() {
                   ) : (
                     <p className="paper-soft mt-3 text-sm">
                       No settlements recorded yet.
+                    </p>
+                  )}
+                </Sheet>
+
+                <Sheet tape="mustard" className="sheet-compact mt-5">
+                  <Heading level={3} scribble={false} writeOn={false}>
+                    Payment requests
+                  </Heading>
+                  {groupPaymentIntents.length ? (
+                    <ul className="mt-3 grid list-none gap-0 p-0">
+                      {groupPaymentIntents.map((intent) => (
+                        <li
+                          key={intent.id}
+                          className="flex flex-wrap items-center gap-2 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-3 last:border-0"
+                        >
+                          <div className="paper-ink min-w-0 flex-1 text-[13px] leading-snug">
+                            <strong>
+                              {getUser(intent.from)?.name ?? "Payer"}
+                            </strong>{" "}
+                            →{" "}
+                            <strong>
+                              {getUser(intent.to)?.name ?? "Receiver"}
+                            </strong>
+                            <span className="paper-soft mt-0.5 block break-words text-[11px]">
+                              {intent.method} · {intent.reference}
+                            </span>
+                          </div>
+                          <Tag tone={INTENT_STATUS_TONES[intent.status] ?? "ink"}>
+                            {intent.status}
+                          </Tag>
+                          <span className="paper-ink text-sm font-bold">
+                            {money(intent.amount)}
+                          </span>
+                          {intent.status === "pending" ? (
+                            <Button
+                              variant="mint"
+                              size="sm"
+                              onClick={() => handleConfirmIntent(intent)}
+                            >
+                              Mark paid
+                            </Button>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="paper-soft mt-3 text-sm">
+                      No payment requests yet.
                     </p>
                   )}
                 </Sheet>
@@ -462,27 +699,83 @@ export default function GroupDetail() {
         />
       </Modal>
 
-      <AddMemberModal
+      <Modal
+        open={Boolean(editingSettlement)}
+        onClose={() => setEditingSettlement(null)}
+        title="Edit settlement"
+        description="Update this payment record."
+      >
+        {editingSettlement ? (
+          <SettleUpForm
+            key={editingSettlement.id}
+            defaultGroupId={group.id}
+            settlement={editingSettlement}
+            onDone={() => setEditingSettlement(null)}
+          />
+        ) : null}
+      </Modal>
+
+      <CreateGroupModal
+        open={editGroupOpen}
+        onClose={() => setEditGroupOpen(false)}
+        group={group}
+      />
+
+      <ManageMembersModal
         open={memberOpen}
         onClose={() => setMemberOpen(false)}
         group={group}
         users={users}
+        currentUserId={currentUserId}
         onAdd={(userId) => {
           addGroupMember(group.id, userId);
           const user = users.find((item) => item.id === userId);
           toast.success(`${user?.name} joined ${group.name}`, { burst: true });
-          setMemberOpen(false);
         }}
+        onRemove={(userId) => {
+          removeGroupMember(group.id, userId);
+          const user = users.find((item) => item.id === userId);
+          toast.success(`${user?.name} removed from ${group.name}`);
+        }}
+        onRestore={(userId) => {
+          restoreGroupMember(group.id, userId);
+          const user = users.find((item) => item.id === userId);
+          toast.success(`${user?.name} restored to ${group.name}`);
+        }}
+      />
+
+      <PaymentSheet
+        open={Boolean(paymentRequest)}
+        onClose={() => setPaymentRequest(null)}
+        transfer={paymentRequest?.transfer}
+        group={paymentRequest?.group}
       />
     </div>
   );
 }
 
-function AddMemberModal({ open, onClose, group, users, onAdd }) {
+function ManageMembersModal({
+  open,
+  onClose,
+  group,
+  users,
+  currentUserId,
+  onAdd,
+  onRemove,
+  onRestore,
+}) {
   const [userId, setUserId] = useState(null);
+  const activeIds = new Set(group.memberIds);
+  const formerIds = new Set(group.formerMemberIds ?? []);
   const candidates = users.filter(
-    (user) => !group.memberIds.includes(user.id),
+    (user) => !activeIds.has(user.id) && !formerIds.has(user.id),
   );
+  const activeMembers = group.memberIds
+    .map((id) => users.find((user) => user.id === id))
+    .filter(Boolean);
+  const formerMembers = (group.formerMemberIds ?? [])
+    .map((id) => users.find((user) => user.id === id))
+    .filter(Boolean);
 
   const options = candidates.map((user) => ({
     value: user.id,
@@ -498,37 +791,90 @@ function AddMemberModal({ open, onClose, group, users, onAdd }) {
         setUserId(null);
         onClose();
       }}
-      title="Add a member"
-      description={`Invite someone to ${group.name}.`}
-      size="sm"
+      title="Manage members"
+      description={`Add or remove people in ${group.name}. Removing keeps their historical balances.`}
+      size="md"
     >
-      {candidates.length ? (
-        <div className="grid gap-4">
+      <div className="grid gap-5">
+        <div className="grid gap-3">
           <Select
-            label="Person"
+            label="Add person"
             options={options}
             value={userId}
             onValueChange={setUserId}
-            placeholder="Choose someone"
+            placeholder={options.length ? "Choose someone" : "No one else to add"}
             searchable
+            disabled={!options.length}
           />
-          <div className="flex flex-wrap gap-2">
+          <div>
             <Button
               variant="tomato"
-              iconLeft={<UserPlus size={17} />}
+              size="sm"
+              iconLeft={<UserPlus size={16} />}
               disabled={!userId}
-              onClick={() => userId && onAdd(userId)}
+              onClick={() => {
+                if (!userId) return;
+                onAdd(userId);
+                setUserId(null);
+              }}
             >
               Add to group
             </Button>
-            <Button variant="plain" onClick={onClose}>
-              Cancel
-            </Button>
           </div>
         </div>
-      ) : (
-        <EmptyState>Everyone in this demo is already in the group.</EmptyState>
-      )}
+
+        <div>
+          <p className="paper-soft mb-2 text-[11px] font-bold uppercase tracking-wide">
+            Active members
+          </p>
+          <ul className="m-0 grid list-none gap-2 p-0">
+            {activeMembers.map((member) => (
+              <li
+                key={member.id}
+                className="flex items-center gap-2 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-2 last:border-0"
+              >
+                <Avatar name={member.name} size="sm" />
+                <span className="paper-ink min-w-0 flex-1 truncate text-sm font-bold">
+                  {member.name}
+                  {member.id === currentUserId ? " (you)" : ""}
+                </span>
+                <Button
+                  variant="plain"
+                  size="sm"
+                  disabled={member.id === currentUserId}
+                  onClick={() => onRemove(member.id)}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        {formerMembers.length ? (
+          <div>
+            <p className="paper-soft mb-2 text-[11px] font-bold uppercase tracking-wide">
+              Former members
+            </p>
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {formerMembers.map((member) => (
+                <li
+                  key={member.id}
+                  className="flex items-center gap-2 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-2 last:border-0"
+                >
+                  <Avatar name={member.name} size="sm" />
+                  <span className="paper-ink min-w-0 flex-1 truncate text-sm font-bold">
+                    {member.name}
+                  </span>
+                  <Button variant="plain" size="sm" onClick={() => onRestore(member.id)}>
+                    Restore
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
     </Modal>
   );
 }

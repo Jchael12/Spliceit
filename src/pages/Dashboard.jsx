@@ -9,13 +9,14 @@ import {
 } from "lucide-react";
 import { Button, ButtonLink, EmptyState } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
-import { getUserGroupSummary } from "../lib/balances";
+import { getExpenseTotal, getUserGroupSummary } from "../lib/balances";
 import { firstName, formatLongDate } from "../lib/format";
 import PageHeader from "../components/ui/PageHeader";
 import SectionHeader from "../components/ui/SectionHeader";
 import StatCard from "../components/StatCard";
 import GroupCard from "../components/GroupCard";
 import ActivityFeed from "../components/ActivityFeed";
+import DashboardInsights from "../components/DashboardInsights";
 import CreateGroupModal from "../components/CreateGroupModal";
 import RouterLink from "../components/ui/RouterLink";
 
@@ -26,9 +27,10 @@ export default function Dashboard() {
     expenses,
     settlements,
     activity,
-    notifications,
+    unreadCount,
     currentUserId,
     money,
+    getUser,
   } = useApp();
   const [groupModalOpen, setGroupModalOpen] = useState(false);
 
@@ -41,7 +43,7 @@ export default function Dashboard() {
     [expenses, groupIds],
   );
   const totalSpend = useMemo(
-    () => visibleExpenses.reduce((sum, expense) => sum + expense.amount, 0),
+    () => visibleExpenses.reduce((sum, expense) => sum + getExpenseTotal(expense), 0),
     [visibleExpenses],
   );
   const summary = getUserGroupSummary(
@@ -63,7 +65,7 @@ export default function Dashboard() {
         .slice(0, 6),
     [activity, groupIds],
   );
-  const unread = notifications.filter((notification) => !notification.read).length;
+  const unread = unreadCount;
 
   return (
     <>
@@ -177,6 +179,17 @@ export default function Dashboard() {
             <ActivityFeed entries={recentActivity} showGroup />
           </div>
         </section>
+      </div>
+
+      <div className="mt-9">
+        <DashboardInsights
+          expenses={visibleExpenses}
+          groups={groupsForUser}
+          settlements={settlements}
+          userId={currentUserId}
+          money={money}
+          getUser={getUser}
+        />
       </div>
 
       <CreateGroupModal

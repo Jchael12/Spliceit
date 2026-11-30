@@ -13,3 +13,5 @@ Thumbs.db
 .idea/
 *.log
 npm-debug.log*
+server/data/*.json
+server/data/*.tmp

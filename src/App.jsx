@@ -17,6 +17,7 @@ import Balances from "./pages/Balances";
 import Notifications from "./pages/Notifications";
 import Settings from "./pages/Settings";
 import NotFound from "./pages/NotFound";
+import Login from "./pages/Login";
 
 function ScrollToTop() {
   const { pathname } = useLocation();
@@ -66,6 +67,7 @@ export default function App() {
         <BrowserRouter>
           <ScrollToTop />
           <Routes>
+            <Route path="login" element={<Login />} />
             <Route element={<AppLayout />}>
               <Route index element={<Dashboard />} />
               <Route path="groups" element={<Groups />} />

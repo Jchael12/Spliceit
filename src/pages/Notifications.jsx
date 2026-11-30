@@ -6,6 +6,7 @@ import {
   MessageCircle,
   ReceiptText,
   UserPlus,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -22,11 +23,14 @@ import {
   toast,
 } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
+import { getNotificationText } from "../lib/describe";
 import { formatDateTime, relativeTime } from "../lib/format";
 import PageHeader from "../components/ui/PageHeader";
 
 const TYPE_META = {
   invite: { icon: UserPlus, fill: "var(--plop-mustard)", label: "Invitation" },
+  group: { icon: Users, fill: "var(--plop-mustard)", label: "Group" },
+  member: { icon: UserPlus, fill: "var(--plop-periwinkle)", label: "Membership" },
   comment: { icon: MessageCircle, fill: "var(--plop-periwinkle)", label: "Comment" },
   expense: { icon: ReceiptText, fill: "var(--plop-mint)", label: "Expense" },
   settlement: { icon: HandCoins, fill: "var(--plop-bubblegum)", label: "Settlement" },
@@ -37,6 +41,9 @@ export default function Notifications() {
     notifications,
     groups,
     users,
+    expenses,
+    currentUserId,
+    money,
     unreadCount,
     markNotificationRead,
     markAllNotificationsRead,
@@ -44,15 +51,24 @@ export default function Notifications() {
   } = useApp();
   const [touchedId, setTouchedId] = useState(null);
 
-  const sorted = useMemo(
+  const visible = useMemo(
     () =>
       notifications
+        .filter(
+          (notification) =>
+            !notification.targetUserId ||
+            notification.targetUserId === currentUserId,
+        )
         .slice()
         .sort((a, b) => new Date(b.date) - new Date(a.date)),
-    [notifications],
+    [currentUserId, notifications],
   );
-  const unread = sorted.filter((notification) => !notification.read);
-  const invites = sorted.filter((notification) => notification.type === "invite");
+  const ctx = useMemo(
+    () => ({ users, groups, expenses, currentUserId, money }),
+    [currentUserId, expenses, groups, money, users],
+  );
+  const unread = visible.filter((notification) => !notification.read);
+  const invites = visible.filter((notification) => notification.type === "invite");
 
   const handleAccept = (notification) => {
     const group = groups.find((item) => item.id === notification.groupId);
@@ -116,9 +132,8 @@ export default function Notifications() {
 
         <TabPanel value="all">
           <NotificationList
-            notifications={sorted}
-            users={users}
-            groups={groups}
+            notifications={visible}
+            ctx={ctx}
             touchedId={touchedId}
             onAccept={handleAccept}
             onDecline={handleDecline}
@@ -129,8 +144,7 @@ export default function Notifications() {
         <TabPanel value="unread">
           <NotificationList
             notifications={unread}
-            users={users}
-            groups={groups}
+            ctx={ctx}
             touchedId={touchedId}
             onAccept={handleAccept}
             onDecline={handleDecline}
@@ -142,8 +156,7 @@ export default function Notifications() {
         <TabPanel value="invites">
           <NotificationList
             notifications={invites}
-            users={users}
-            groups={groups}
+            ctx={ctx}
             touchedId={touchedId}
             onAccept={handleAccept}
             onDecline={handleDecline}
@@ -158,8 +171,7 @@ export default function Notifications() {
 
 function NotificationList({
   notifications,
-  users,
-  groups,
+  ctx,
   touchedId,
   onAccept,
   onDecline,
@@ -180,8 +192,8 @@ function NotificationList({
         {notifications.map((notification) => {
           const meta = TYPE_META[notification.type] || TYPE_META.expense;
           const Icon = meta.icon;
-          const actor = users.find((user) => user.id === notification.actorId);
-          const group = groups.find((item) => item.id === notification.groupId);
+          const actor = ctx.users.find((user) => user.id === notification.actorId);
+          const group = ctx.groups.find((item) => item.id === notification.groupId);
           const isPendingInvite =
             notification.type === "invite" &&
             notification.inviteStatus === "pending";
@@ -232,8 +244,7 @@ function NotificationList({
                 </div>
 
                 <p className="paper-ink mt-1.5 text-[14px] leading-snug">
-                  <strong>{actor?.name ?? "Someone"}</strong>{" "}
-                  {notification.message}
+                  {getNotificationText(notification, ctx)}
                 </p>
 
                 <div className="paper-soft mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">

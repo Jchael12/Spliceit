@@ -9,12 +9,14 @@ import {
 } from "@plop-ui/react";
 import { HandCoins, Send } from "lucide-react";
 import { useApp } from "../context/AppContext";
-import { todayISO } from "../lib/format";
+import { getGroupMemberIds } from "../lib/balances";
+import { parseAmount, round2, todayISO } from "../lib/format";
 
 const METHODS = [
   { value: "Bank transfer", label: "Bank transfer" },
   { value: "Cash", label: "Cash" },
-  { value: "Venmo", label: "Venmo" },
+  { value: "GCash", label: "GCash" },
+  { value: "Maya", label: "Maya" },
   { value: "PayPal", label: "PayPal" },
   { value: "Other", label: "Other" },
 ];
@@ -22,7 +24,9 @@ const METHODS = [
 export default function SettleUpForm({
   defaultGroupId,
   preset,
+  settlement,
   onDone,
+  availableGroups,
   submitLabel = "Record settlement",
 }) {
   const {
@@ -30,42 +34,65 @@ export default function SettleUpForm({
     users,
     currentUserId,
     recordSettlement,
+    updateSettlement,
   } = useApp();
+  const formGroups = availableGroups ?? groupsForUser;
 
-  const initialGroupId =
-    preset?.groupId || defaultGroupId || groupsForUser[0]?.id || null;
-  const [groupId, setGroupId] = useState(initialGroupId);
-  const [from, setFrom] = useState(preset?.from || currentUserId);
-  const [to, setTo] = useState(preset?.to || "");
-  const [amount, setAmount] = useState(
-    preset?.amount ? String(preset.amount) : "",
-  );
+  const [groupId, setGroupId] = useState(null);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO());
   const [method, setMethod] = useState("Bank transfer");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
 
-  const group = groupsForUser.find((item) => item.id === groupId);
+  useEffect(() => {
+    const nextGroupId =
+      settlement?.groupId ||
+      preset?.groupId ||
+      defaultGroupId ||
+      formGroups[0]?.id ||
+      null;
+    setGroupId(nextGroupId);
+    setFrom(settlement?.from || preset?.from || currentUserId);
+    setTo(settlement?.to || preset?.to || "");
+    setAmount(
+      settlement?.amount != null
+        ? String(settlement.amount)
+        : preset?.amount != null
+          ? String(preset.amount)
+          : "",
+    );
+    setDate(settlement?.date || todayISO());
+    setMethod(settlement?.method || "Bank transfer");
+    setNote(settlement?.note || "");
+    setError("");
+  }, [settlement, preset, defaultGroupId, formGroups]);
+
+  const group = formGroups.find((item) => item.id === groupId);
+  const partyIds = useMemo(
+    () => (group ? getGroupMemberIds(group) : []),
+    [group],
+  );
   const members = useMemo(
-    () =>
-      (group?.memberIds ?? [])
-        .map((id) => users.find((user) => user.id === id))
-        .filter(Boolean),
-    [group, users],
+    () => partyIds.map((id) => users.find((user) => user.id === id)).filter(Boolean),
+    [partyIds, users],
   );
 
   useEffect(() => {
-    if (!group) return;
-    const memberIds = group.memberIds;
-    setFrom((previous) => (memberIds.includes(previous) ? previous : memberIds[0]));
+    if (!partyIds.length) return;
+    setFrom((previous) =>
+      partyIds.includes(previous) ? previous : partyIds[0],
+    );
     setTo((previous) => {
-      if (memberIds.includes(previous) && previous !== from) return previous;
-      return memberIds.find((id) => id !== from) || "";
+      if (partyIds.includes(previous) && previous !== from) return previous;
+      return partyIds.find((id) => id !== from) || "";
     });
     setError("");
-  }, [group, from]);
+  }, [partyIds, from]);
 
-  const groupOptions = groupsForUser.map((item) => ({
+  const groupOptions = formGroups.map((item) => ({
     value: item.id,
     label: `${item.emoji} ${item.name}`,
   }));
@@ -77,7 +104,7 @@ export default function SettleUpForm({
     lead: { avatar: member.name },
   }));
 
-  if (!groupsForUser.length) {
+  if (!formGroups.length) {
     return (
       <EmptyState>
         Create a group first, then you can record a settlement here.
@@ -97,13 +124,13 @@ export default function SettleUpForm({
       setError("Pick two different people: one paying and one receiving.");
       return;
     }
-    const numericAmount = Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    const numericAmount = round2(parseAmount(amount));
+    if (!(numericAmount > 0)) {
       setError("Enter an amount greater than zero.");
       return;
     }
 
-    const result = recordSettlement({
+    const input = {
       groupId: group.id,
       from,
       to,
@@ -111,8 +138,16 @@ export default function SettleUpForm({
       date,
       method,
       note,
-    });
+    };
 
+    if (settlement) {
+      const updated = updateSettlement(settlement.id, input);
+      toast.success("Settlement updated", { burst: true });
+      onDone?.(updated?.settlement ?? updated ?? { ...settlement, ...input });
+      return;
+    }
+
+    const result = recordSettlement(input);
     toast.success(
       `${result.fromName} paid ${result.toName} successfully`,
       { burst: true },
@@ -128,6 +163,8 @@ export default function SettleUpForm({
         value={groupId}
         onValueChange={setGroupId}
         placeholder="Choose a group"
+        disabled={Boolean(settlement)}
+        hint={settlement ? "A payment stays with its original group." : undefined}
       />
 
       <div className="grid gap-4 sm:grid-cols-2">

@@ -1,13 +1,14 @@
 import { Link } from "react-router-dom";
 import { AvatarStack, Tag, TicketCard } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
-import { getExpenseShares } from "../lib/balances";
-import { formatDate, SPLIT_LABELS } from "../lib/format";
+import { getExpenseShares, getExpenseTotal } from "../lib/balances";
+import { formatDate, RECURRENCE_LABELS, SPLIT_LABELS } from "../lib/format";
 
 export default function ExpenseCard({ expense, showGroup = false }) {
   const { users, groups, currentUserId, money } = useApp();
   const payer = users.find((user) => user.id === expense.paidBy);
   const group = groups.find((item) => item.id === expense.groupId);
+  const total = getExpenseTotal(expense);
   const yourShare =
     getExpenseShares(expense).find((share) => share.userId === currentUserId)
       ?.amount ?? 0;
@@ -31,7 +32,7 @@ export default function ExpenseCard({ expense, showGroup = false }) {
         stub={
           <div className="flex h-full items-center justify-center px-1">
             <span className="paper-ink text-[17px] font-bold leading-none">
-              {money(expense.amount)}
+              {money(total)}
             </span>
           </div>
         }
@@ -43,6 +44,11 @@ export default function ExpenseCard({ expense, showGroup = false }) {
           <Tag tone="periwinkle" tilt={1}>
             {expense.category}
           </Tag>
+          {expense.recurrence && expense.recurrence !== "none" ? (
+            <Tag tone="mint" tilt={0.5}>
+              {RECURRENCE_LABELS[expense.recurrence] || expense.recurrence}
+            </Tag>
+          ) : null}
           <span className="paper-soft text-[12px]">
             your share {money(yourShare)}
           </span>

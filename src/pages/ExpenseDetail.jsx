@@ -2,9 +2,12 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeft,
+  Check,
+  Download,
   MessageCircle,
   Pencil,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   Avatar,
@@ -22,10 +25,16 @@ import {
   toast,
 } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
-import { getExpenseShares, getGroupBalances } from "../lib/balances";
 import {
+  getExpenseShares,
+  getExpenseTotal,
+  getGroupBalances,
+} from "../lib/balances";
+import {
+  currencySymbol,
   formatDateTime,
   formatLongDate,
+  RECURRENCE_LABELS,
   relativeTime,
   SPLIT_LABELS,
 } from "../lib/format";
@@ -40,16 +49,24 @@ export default function ExpenseDetail() {
   const {
     expenses,
     groups,
-    users,
     settlements,
     currentUserId,
+    profile,
     money,
+    getUser,
     addComment,
+    updateComment,
+    deleteComment,
     deleteExpense,
+    createNextOccurrence,
   } = useApp();
   const [comment, setComment] = useState("");
+  const [editingCommentId, setEditingCommentId] = useState(null);
+  const [editText, setEditText] = useState("");
 
   const expense = expenses.find((item) => item.id === expenseId);
+  const group = groups.find((item) => item.id === expense?.groupId);
+
   if (!expense) {
     return (
       <div className="mx-auto max-w-lg">
@@ -67,8 +84,28 @@ export default function ExpenseDetail() {
     );
   }
 
-  const group = groups.find((item) => item.id === expense.groupId);
-  const payer = users.find((user) => user.id === expense.paidBy);
+  if (group && !group.memberIds.includes(currentUserId)) {
+    return (
+      <div className="mx-auto max-w-lg">
+        <PageHeader
+          title="Not in this group"
+          description="You need to be a member before viewing this bill."
+        />
+        <Link
+          to="/groups"
+          className="soft font-bold underline decoration-dotted underline-offset-4"
+        >
+          Back to groups
+        </Link>
+      </div>
+    );
+  }
+
+  const expenseTotal = getExpenseTotal(expense);
+  const baseAmount = Number(expense.amount) || 0;
+  const tax = Number(expense.tax) || 0;
+  const tip = Number(expense.tip) || 0;
+  const payer = getUser(expense.paidBy);
   const shares = getExpenseShares(expense);
   const yourShare =
     shares.find((share) => share.userId === currentUserId)?.amount ?? 0;
@@ -78,9 +115,13 @@ export default function ExpenseDetail() {
     ? getGroupBalances(group, expenses, settlements)
     : {};
   const yourGroupBalance = groupBalances[currentUserId] ?? 0;
+  const isRecurring = Boolean(
+    expense.recurrence && expense.recurrence !== "none",
+  );
+  const currencyNote = `Amounts are in PHP (${currencySymbol(profile.currency)}).`;
 
   const participantNames = expense.participants
-    .map((participant) => users.find((user) => user.id === participant.userId)?.name)
+    .map((participant) => getUser(participant.userId)?.name)
     .filter(Boolean);
 
   const handleDelete = () => {
@@ -93,6 +134,16 @@ export default function ExpenseDetail() {
     navigate(group ? `/groups/${group.id}` : "/groups");
   };
 
+  const handleGenerateNext = () => {
+    const created = createNextOccurrence(expense.id);
+    if (!created) {
+      toast("Next bill already exists for this date");
+      return;
+    }
+    toast.success("Next bill generated", { burst: true });
+    navigate(`/expenses/${created.id}`);
+  };
+
   const handleComment = (event) => {
     event.preventDefault();
     if (!comment.trim()) return;
@@ -100,6 +151,38 @@ export default function ExpenseDetail() {
     setComment("");
     toast.success("Comment added", { burst: true });
   };
+
+  const startCommentEdit = (item) => {
+    setEditingCommentId(item.id);
+    setEditText(item.text);
+  };
+
+  const cancelCommentEdit = () => {
+    setEditingCommentId(null);
+    setEditText("");
+  };
+
+  const saveCommentEdit = () => {
+    if (!editingCommentId || !editText.trim()) return;
+    updateComment(expense.id, editingCommentId, editText.trim());
+    cancelCommentEdit();
+    toast.success("Comment updated", { burst: true });
+  };
+
+  const handleDeleteComment = (item) => {
+    if (!window.confirm("Delete this comment from this expense?")) return;
+    deleteComment(expense.id, item.id);
+    toast.success("Comment deleted", { burst: "poof" });
+  };
+
+  const mathsCopy =
+    expense.splitType === "equal"
+      ? "Equal splits divide the bill by the number of included people. Any leftover cents are handed to the first people in the list."
+      : expense.splitType === "exact"
+        ? "Exact splits use the amount typed next to each person. The group total should match the bill."
+        : expense.splitType === "percentage"
+          ? "Percentage splits turn each person's share into a slice of the bill. The percentages should add up to 100%."
+          : `Shares split the total into weighted portions. Someone with 2 shares pays twice what someone with 1 share pays.`;
 
   return (
     <div>
@@ -123,9 +206,18 @@ export default function ExpenseDetail() {
             : formatLongDate(expense.date)
         }
         title={expense.title}
-        description={`${payer?.name ?? "Someone"} paid ${money(expense.amount)}. Here is exactly how it was divided.`}
+        description={`${payer?.name ?? "Someone"} paid ${money(expenseTotal)}. Here is exactly how it was divided.`}
         actions={
           <>
+            {isRecurring ? (
+              <Button
+                variant="mint"
+                iconLeft={<MessageCircle size={17} />}
+                onClick={handleGenerateNext}
+              >
+                Generate next bill
+              </Button>
+            ) : null}
             <ButtonLink
               as={RouterLink}
               href={`/expenses/${expense.id}/edit`}
@@ -148,7 +240,7 @@ export default function ExpenseDetail() {
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Bill total"
-          value={money(expense.amount)}
+          value={money(expenseTotal)}
           hint={expense.category}
           tone="mustard"
         />
@@ -194,19 +286,28 @@ export default function ExpenseDetail() {
                   {SPLIT_LABELS[expense.splitType]} across {shares.length}{" "}
                   {shares.length === 1 ? "person" : "people"}.
                 </p>
+                {isRecurring ? (
+                  <Tag tone="periwinkle" tilt={-1}>
+                    {RECURRENCE_LABELS[expense.recurrence]}
+                  </Tag>
+                ) : null}
               </div>
-              <Tag tone={expense.paidBy === currentUserId ? "mint" : "periwinkle"} tilt={-1}>
+              <Tag
+                tone={expense.paidBy === currentUserId ? "mint" : "periwinkle"}
+                tilt={-1}
+              >
                 {expense.paidBy === currentUserId ? "You paid" : `${payer?.name} paid`}
               </Tag>
             </div>
 
             <ul className="mt-4 grid list-none gap-0 p-0">
               {shares.map((share) => {
-                const member = users.find((user) => user.id === share.userId);
+                const member = getUser(share.userId);
                 const participant = expense.participants.find(
                   (item) => item.userId === share.userId,
                 );
                 const isPayer = expense.paidBy === share.userId;
+                const shareCount = Number(participant?.value) || 0;
                 return (
                   <li
                     key={share.userId}
@@ -230,7 +331,9 @@ export default function ExpenseDetail() {
                           ? `${participant?.value ?? 0}% of the bill`
                           : expense.splitType === "exact"
                             ? "Exact share"
-                            : "Equal share"}
+                            : expense.splitType === "shares"
+                              ? `${participant?.value ?? 0} ${shareCount === 1 ? "share" : "shares"}`
+                              : "Equal share"}
                       </span>
                     </div>
                     <span className="paper-ink shrink-0 text-[15px] font-bold">
@@ -249,8 +352,28 @@ export default function ExpenseDetail() {
             <div className="mt-4 grid gap-2 rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)] p-3 text-[13px]">
               <div className="flex items-center justify-between gap-3">
                 <span className="paper-soft">Paid by {payer?.name ?? "someone"}</span>
-                <strong className="paper-ink">{money(expense.amount)}</strong>
+                <strong className="paper-ink">{money(expenseTotal)}</strong>
               </div>
+              {tax > 0 || tip > 0 ? (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="paper-soft">Base amount</span>
+                    <strong className="paper-ink">{money(baseAmount)}</strong>
+                  </div>
+                  {tax > 0 ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="paper-soft">Tax</span>
+                      <strong className="paper-ink">{money(tax)}</strong>
+                    </div>
+                  ) : null}
+                  {tip > 0 ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="paper-soft">Tip</span>
+                      <strong className="paper-ink">{money(tip)}</strong>
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
               <div className="flex items-center justify-between gap-3">
                 <span className="paper-soft">Assigned to participants</span>
                 <strong className="paper-ink">{money(sharesTotal)}</strong>
@@ -277,7 +400,8 @@ export default function ExpenseDetail() {
             {comments.length ? (
               <ul className="mt-4 grid list-none gap-4 p-0">
                 {comments.map((item) => {
-                  const author = users.find((user) => user.id === item.userId);
+                  const author = getUser(item.userId);
+                  const isEditing = editingCommentId === item.id;
                   return (
                     <li key={item.id} className="flex gap-3">
                       <Avatar name={author?.name || "Member"} size="sm" />
@@ -293,9 +417,64 @@ export default function ExpenseDetail() {
                             {relativeTime(item.date)}
                           </span>
                         </div>
-                        <p className="paper-ink mt-1 whitespace-pre-wrap text-[14px] leading-snug">
-                          {item.text}
-                        </p>
+                        {isEditing ? (
+                          <div className="mt-2 grid gap-2">
+                            <TextArea
+                              label="Edit comment"
+                              value={editText}
+                              onChange={(event) => setEditText(event.target.value)}
+                              rows={2}
+                              maxLength={240}
+                            />
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                variant="mint"
+                                size="sm"
+                                iconLeft={<Check size={15} />}
+                                disabled={!editText.trim()}
+                                onClick={saveCommentEdit}
+                              >
+                                Save
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="plain"
+                                size="sm"
+                                iconLeft={<X size={15} />}
+                                onClick={cancelCommentEdit}
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <p className="paper-ink mt-1 whitespace-pre-wrap text-[14px] leading-snug">
+                              {item.text}
+                            </p>
+                            {item.userId === currentUserId ? (
+                              <div className="mt-2 flex flex-wrap gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => startCommentEdit(item)}
+                                  className="paper-soft inline-flex items-center gap-1 text-[11px] font-bold underline decoration-dotted underline-offset-2"
+                                >
+                                  <Pencil size={13} aria-hidden="true" />
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteComment(item)}
+                                  className="paper-soft inline-flex items-center gap-1 text-[11px] font-bold underline decoration-dotted underline-offset-2"
+                                >
+                                  <Trash2 size={13} aria-hidden="true" />
+                                  Delete
+                                </button>
+                              </div>
+                            ) : null}
+                          </>
+                        )}
                       </div>
                     </li>
                   );
@@ -332,6 +511,27 @@ export default function ExpenseDetail() {
         </div>
 
         <aside className="grid gap-5">
+          {expense.receipt?.dataUrl ? (
+            <Sheet tape="mint" className="sheet-compact">
+              <Heading level={3} scribble={false} writeOn={false}>
+                Receipt
+              </Heading>
+              <img
+                src={expense.receipt.dataUrl}
+                alt={`Receipt for ${expense.title}`}
+                className="mt-4 w-full rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)]"
+              />
+              <a
+                href={expense.receipt.dataUrl}
+                download={expense.receipt.name || "receipt"}
+                className="paper-ink mt-3 inline-flex items-center gap-1.5 text-[13px] font-bold underline decoration-dotted underline-offset-2"
+              >
+                <Download size={15} aria-hidden="true" />
+                Download receipt
+              </a>
+            </Sheet>
+          ) : null}
+
           {group ? (
             <Sheet tape="mustard" className="sheet-compact">
               <div className="flex items-center gap-3">
@@ -377,16 +577,8 @@ export default function ExpenseDetail() {
             </Sheet>
           ) : null}
 
-          <Callout
-            title="How the maths works"
-            tone="info"
-            buddy={false}
-          >
-            {expense.splitType === "equal"
-              ? "Equal splits divide the bill by the number of included people. Any leftover cents are handed to the first people in the list."
-              : expense.splitType === "exact"
-                ? "Exact splits use the amount typed next to each person. The group total should match the bill."
-                : "Percentage splits turn each person's share into a slice of the bill. The percentages should add up to 100%."}
+          <Callout title="How the maths works" tone="info" buddy={false}>
+            {`${mathsCopy} ${currencyNote}`}
           </Callout>
 
           <div className="ink rounded-[14px] border-2 border-dashed border-[var(--plop-periwinkle)] p-4 text-[13px]">

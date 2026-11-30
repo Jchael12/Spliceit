@@ -1,11 +1,3 @@
-const CURRENCY_LOCALE = {
-  USD: "en-US",
-  EUR: "de-DE",
-  GBP: "en-GB",
-  CAD: "en-CA",
-  AUD: "en-AU",
-};
-
 export function round2(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
@@ -14,14 +6,18 @@ export function toCents(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100);
 }
 
-export function formatMoney(value, currency = "USD", options = {}) {
+/**
+ * SplitInk uses one currency only: PHP (Philippine peso).
+ * The optional currency argument stays for call-site compatibility.
+ */
+export function formatMoney(value, _currency = "PHP", options = {}) {
   const amount = Number(value) || 0;
   const { showSign = false, compactZero = false } = options;
-  if (compactZero && Math.abs(amount) < 0.005) return formatMoney(0, currency);
+  if (compactZero && Math.abs(amount) < 0.005) return formatMoney(0);
 
-  const formatted = new Intl.NumberFormat(CURRENCY_LOCALE[currency] || "en-US", {
+  const formatted = new Intl.NumberFormat("en-PH", {
     style: "currency",
-    currency,
+    currency: "PHP",
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Math.abs(amount));
@@ -34,12 +30,8 @@ export function formatMoney(value, currency = "USD", options = {}) {
   return formatted;
 }
 
-export function currencySymbol(currency = "USD") {
-  const parts = new Intl.NumberFormat(CURRENCY_LOCALE[currency] || "en-US", {
-    style: "currency",
-    currency,
-  }).formatToParts(0);
-  return parts.find((part) => part.type === "currency")?.value || "$";
+export function currencySymbol(_currency = "PHP") {
+  return "₱";
 }
 
 export function parseAmount(value) {
@@ -105,7 +97,7 @@ export function relativeTime(value) {
   return formatDate(date);
 }
 
-/** Split 100% into two-decimal shares, giving leftover hundredths to the first people. */
+/** Split 100% into two-decimal shares, giving leftover hundredths to first people. */
 export function evenPercentages(ids) {
   if (!ids.length) return {};
   const totalHundredths = 10000;
@@ -119,6 +111,31 @@ export function evenPercentages(ids) {
       return [id, ((base + extra) / 100).toFixed(2)];
     }),
   );
+}
+
+/** Start every member with one equal weight for share-based splits. */
+export function evenShares(ids) {
+  return Object.fromEntries(ids.map((id) => [id, "1"]));
+}
+
+export function addRecurrence(dateISO, recurrence) {
+  const date = toDate(dateISO);
+  if (!date || Number.isNaN(date.getTime())) return todayISO();
+
+  if (recurrence === "weekly") {
+    date.setDate(date.getDate() + 7);
+  } else if (recurrence === "monthly") {
+    const day = date.getDate();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + 1);
+    const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    date.setDate(Math.min(day, lastDay));
+  }
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 export function todayISO() {
@@ -142,8 +159,40 @@ export function initials(name = "") {
     .join("");
 }
 
+export const PAYMENT_METHODS = [
+  "GCash",
+  "Maya",
+  "PayPal",
+  "Bank transfer",
+  "Cash",
+];
+
+/** Demo deep links open the provider site. No payment is processed here. */
+export function checkoutUrlFor(method) {
+  const urls = {
+    GCash: "https://www.gcash.com/",
+    Maya: "https://maya.ph/",
+    PayPal: "https://www.paypal.com/",
+    "Bank transfer": "https://www.bsp.gov.ph/",
+    Cash: null,
+  };
+  return urls[method] ?? null;
+}
+
+/** Receipt photos are stored as data URLs, so localStorage fills quickly. */
+export const RECEIPT_LIMIT_BYTES = 300 * 1024;
+export const RECEIPT_TOTAL_LIMIT_BYTES = 2 * 1024 * 1024;
+export const STATE_SIZE_LIMIT_BYTES = 4 * 1024 * 1024;
+
 export const SPLIT_LABELS = {
   equal: "Equally",
   exact: "Exact amounts",
   percentage: "By percentage",
+  shares: "By shares",
+};
+
+export const RECURRENCE_LABELS = {
+  none: "One-time",
+  weekly: "Every week",
+  monthly: "Every month",
 };
