@@ -8,16 +8,11 @@ import {
   useState,
 } from "react";
 import {
-  CURRENT_USER_ID,
-  seedActivity,
-  seedExpenses,
-  seedGroups,
-  seedNotifications,
-  seedPaymentIntents,
-  seedProfile,
-  seedSettlements,
-  seedUsers,
-} from "../data/mockData";
+  createEmptyState,
+  isLegacyDemoGroupId,
+  LOCAL_USER_ID,
+  profileToUser,
+} from "../data/initialState";
 import { api, clearToken, getToken, setToken } from "../lib/api";
 import {
   addRecurrence,
@@ -103,8 +98,6 @@ const clearGroupDirty = () => {
   }
 };
 
-const clone = (value) => JSON.parse(JSON.stringify(value));
-
 const isValidRecords = (value) =>
   Array.isArray(value) &&
   value.every(
@@ -115,19 +108,13 @@ const isValidRecords = (value) =>
       typeof item.id === "string",
   );
 
-const seedState = () => ({
-  groups: clone(seedGroups),
-  expenses: clone(seedExpenses),
-  settlements: clone(seedSettlements),
-  activity: clone(seedActivity),
-  notifications: clone(seedNotifications),
-  paymentIntents: clone(seedPaymentIntents),
-  profile: { ...clone(seedProfile), currency: "PHP" },
-});
+const hasLegacyDemoGroups = (groups) =>
+  Array.isArray(groups) &&
+  groups.some((group) => isLegacyDemoGroupId(group?.id));
 
-/** Read version 3 once. Any malformed field sends the whole payload back to seed. */
+/** Read version 3 once. Any malformed field falls back to a fresh state. */
 const readStoredState = () => {
-  const fallback = seedState();
+  const fallback = createEmptyState();
   try {
     const raw = window.localStorage.getItem(STATE_KEY);
     if (!raw) return fallback;
@@ -147,6 +134,7 @@ const readStoredState = () => {
     ) {
       return fallback;
     }
+    if (hasLegacyDemoGroups(parsed.groups)) return fallback;
 
     return {
       groups: parsed.groups,
@@ -228,6 +216,27 @@ const privateSnapshot = (state) => ({
   activity: [],
 });
 
+const stripLegacyDemo = (state) => {
+  if (!hasLegacyDemoGroups(state.groups)) return state;
+  const legacyIds = new Set(
+    state.groups
+      .filter((group) => isLegacyDemoGroupId(group?.id))
+      .map((group) => group.id),
+  );
+  return {
+    ...state,
+    groups: state.groups.filter((group) => !legacyIds.has(group.id)),
+    expenses: state.expenses.filter((item) => !legacyIds.has(item.groupId)),
+    settlements: state.settlements.filter(
+      (item) => !legacyIds.has(item.groupId),
+    ),
+    activity: state.activity.filter((item) => !legacyIds.has(item.groupId)),
+    notifications: state.notifications.filter(
+      (item) => !legacyIds.has(item.groupId),
+    ),
+  };
+};
+
 /** Server payloads get the same guard as localStorage payloads. */
 const normalizeRemoteState = (state) => {
   if (!state || typeof state !== "object" || Array.isArray(state)) {
@@ -236,21 +245,24 @@ const normalizeRemoteState = (state) => {
   if (!STORED_ARRAYS.every((key) => isValidRecords(state[key]))) return null;
   if (!state.profile || typeof state.profile !== "object") return null;
 
-  const fallback = seedState();
+  const clean = stripLegacyDemo(state);
+  const fallback = createEmptyState();
   return {
-    groups: state.groups,
-    expenses: state.expenses,
-    settlements: state.settlements,
-    activity: state.activity,
-    notifications: state.notifications,
-    paymentIntents: state.paymentIntents,
-    profile: { ...fallback.profile, ...state.profile, currency: "PHP" },
+    groups: clean.groups,
+    expenses: clean.expenses,
+    settlements: clean.settlements,
+    activity: clean.activity,
+    notifications: clean.notifications,
+    paymentIntents: clean.paymentIntents,
+    profile: { ...fallback.profile, ...clean.profile, currency: "PHP" },
   };
 };
 
 export function AppProvider({ children }) {
   const [initialState] = useState(readStoredState);
-  const [users, setUsers] = useState(seedUsers);
+  const [users, setUsers] = useState(() => [
+    profileToUser(initialState.profile),
+  ]);
   const [theme, setThemeState] = useState(readStoredTheme);
   const [groups, setGroups] = useState(initialState.groups);
   const [expenses, setExpenses] = useState(initialState.expenses);
@@ -280,7 +292,7 @@ export function AppProvider({ children }) {
   const groupSyncGenerationRef = useRef(0);
   const latestGroupDocsRef = useRef({ groups, expenses, settlements, activity });
 
-  const currentUserId = profile.id || CURRENT_USER_ID;
+  const currentUserId = profile.id || LOCAL_USER_ID;
 
   useEffect(() => {
     latestGroupDocsRef.current = {
@@ -460,7 +472,8 @@ export function AppProvider({ children }) {
   const applyGroupDocs = useCallback((docs, remoteUsers, remoteProfile) => {
     const list = (Array.isArray(docs) ? docs : [])
       .map(normalizeGroupDoc)
-      .filter(Boolean);
+      .filter(Boolean)
+      .filter((doc) => !isLegacyDemoGroupId(doc.group.id));
     const fingerprints = new Map();
     for (const doc of list) {
       fingerprints.set(doc.group.id, JSON.stringify(doc));
@@ -779,8 +792,15 @@ export function AppProvider({ children }) {
       })
       .then((result) => {
         if (!active || !result) return;
-        const normalized = normalizeRemoteState(result.state);
-        if (normalized) applyRemoteState(normalized);
+        const account = result.groups?.profile ?? result.user;
+        const normalized =
+          normalizeRemoteState(result.state) ?? createEmptyState(account);
+        normalized.profile = {
+          ...normalized.profile,
+          ...(account && typeof account === "object" ? account : {}),
+          currency: "PHP",
+        };
+        applyRemoteState(normalized);
         applyGroupDocs(
           result.groups.groups,
           result.groups.users,
@@ -899,7 +919,16 @@ export function AppProvider({ children }) {
       if (readSyncDirty() || readGroupDirty()) throw new Error(DIRTY_MESSAGE);
       setToken(data.token);
       try {
-        const normalized = normalizeRemoteState(data.state) ?? seedState();
+        const account =
+          data.profile && typeof data.profile === "object"
+            ? data.profile
+            : data.user;
+        const normalized = normalizeRemoteState(data.state) ?? createEmptyState(account);
+        normalized.profile = {
+          ...normalized.profile,
+          ...(account && typeof account === "object" ? account : {}),
+          currency: "PHP",
+        };
         applyRemoteState(normalized);
         const groupsData = await api.getGroups();
         applyGroupDocs(
@@ -948,7 +977,7 @@ export function AppProvider({ children }) {
 
   const logout = useCallback(() => {
     clearToken();
-    const fresh = seedState();
+    const fresh = createEmptyState();
     syncGenerationRef.current += 1;
     const payload = JSON.stringify(privateSnapshot(fresh));
     remotePayloadRef.current = payload;
@@ -959,7 +988,7 @@ export function AppProvider({ children }) {
     groupPushPromiseRef.current = null;
     clearSyncDirty();
     clearGroupDirty();
-    setUsers(seedUsers);
+    setUsers([profileToUser(fresh.profile)]);
     setGroups(fresh.groups);
     setExpenses(fresh.expenses);
     setSettlements(fresh.settlements);
@@ -1910,35 +1939,48 @@ export function AppProvider({ children }) {
     }
   }, []);
 
-  const resetDemo = useCallback(() => {
-    const fresh = seedState();
+  const resetAccountData = useCallback(async () => {
+    const identity = {
+      id: profile.id,
+      name: profile.name,
+      email: profile.email,
+    };
+    const fresh = createEmptyState(identity);
+    const isCloud = auth.mode === "cloud" && Boolean(getToken());
+
     syncGenerationRef.current += 1;
-    if (auth.mode === "cloud") logout();
     const freshPayload = JSON.stringify(privateSnapshot(fresh));
     remotePayloadRef.current = freshPayload;
     previousPayloadRef.current = freshPayload;
-    groupFingerprintsRef.current = new Map();
-    groupsPulledRef.current = false;
-    groupSyncGenerationRef.current += 1;
-    groupPushPromiseRef.current = null;
-    setUsers(seedUsers);
     clearSyncDirty();
-    clearGroupDirty();
     try {
       window.localStorage.removeItem(STATE_KEY);
     } catch {
       // In-memory reset still works when storage is unavailable.
     }
-    setGroups(fresh.groups);
-    setExpenses(fresh.expenses);
-    setSettlements(fresh.settlements);
-    setActivity(fresh.activity);
     setNotifications(fresh.notifications);
     setPaymentIntents(fresh.paymentIntents);
     setProfile(fresh.profile);
     setUndo(null);
     setStorageError(null);
-  }, [auth.mode, logout]);
+
+    if (isCloud) {
+      // Shared groups belong to every member. Reset only private account data.
+      await api.putState(privateSnapshot(fresh));
+      return;
+    }
+
+    groupFingerprintsRef.current = new Map();
+    groupsPulledRef.current = false;
+    groupSyncGenerationRef.current += 1;
+    groupPushPromiseRef.current = null;
+    clearGroupDirty();
+    setUsers([profileToUser(fresh.profile)]);
+    setGroups(fresh.groups);
+    setExpenses(fresh.expenses);
+    setSettlements(fresh.settlements);
+    setActivity(fresh.activity);
+  }, [auth.mode, profile]);
 
   const undoDelete = useCallback(() => {
     const payload = undo?.payload;
