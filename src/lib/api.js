@@ -71,6 +71,27 @@ export const api = {
       body: JSON.stringify(input),
     }),
   me: () => apiRequest("/auth/me"),
+  getGroups: () => apiRequest("/groups"),
+  putGroups: (payload) =>
+    apiRequest("/groups", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  joinGroup: (code) =>
+    apiRequest("/groups/join", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+  addGroupMember: (groupId, email) =>
+    apiRequest(`/groups/${encodeURIComponent(groupId)}/members`, {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  updateProfile: (profile) =>
+    apiRequest("/profile", {
+      method: "PUT",
+      body: JSON.stringify(profile),
+    }),
   getState: () => apiRequest("/state"),
   putState: (state) =>
     apiRequest("/state", {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
@@ -7,7 +7,6 @@ import {
   ReceiptText,
   UserPlus,
   Users,
-  X,
 } from "lucide-react";
 import {
   Avatar,
@@ -47,9 +46,7 @@ export default function Notifications() {
     unreadCount,
     markNotificationRead,
     markAllNotificationsRead,
-    respondToInvitation,
   } = useApp();
-  const [touchedId, setTouchedId] = useState(null);
 
   const visible = useMemo(
     () =>
@@ -68,27 +65,13 @@ export default function Notifications() {
     [currentUserId, expenses, groups, money, users],
   );
   const unread = visible.filter((notification) => !notification.read);
-  const invites = visible.filter((notification) => notification.type === "invite");
-
-  const handleAccept = (notification) => {
-    const group = groups.find((item) => item.id === notification.groupId);
-    respondToInvitation(notification.id, true);
-    setTouchedId(notification.id);
-    toast.success(`You joined ${group?.name ?? "the group"}`, { burst: true });
-  };
-
-  const handleDecline = (notification) => {
-    respondToInvitation(notification.id, false);
-    setTouchedId(notification.id);
-    toast("Invitation declined");
-  };
 
   return (
     <>
       <PageHeader
         eyebrow="Inbox"
         title="Notifications"
-        description="Invites, new bills, comments and payments, all in one pile."
+        description="New bills, comments and payments, all in one pile."
         actions={
           <Button
             variant="plain"
@@ -108,14 +91,6 @@ export default function Notifications() {
         <Tag tone={unreadCount ? "tomato" : "mint"} tilt={-1}>
           {unreadCount ? `${unreadCount} unread` : "All caught up"}
         </Tag>
-        <Tag tone="periwinkle" tilt={1}>
-          {(() => {
-            const pendingCount = invites.filter(
-              (invite) => invite.inviteStatus === "pending",
-            ).length;
-            return `${pendingCount} pending ${pendingCount === 1 ? "invite" : "invites"}`;
-          })()}
-        </Tag>
       </div>
 
       <Tabs defaultValue="all">
@@ -127,16 +102,12 @@ export default function Notifications() {
             All
           </Tab>
           <Tab value="unread">Unread</Tab>
-          <Tab value="invites">Invitations</Tab>
         </TabList>
 
         <TabPanel value="all">
           <NotificationList
             notifications={visible}
             ctx={ctx}
-            touchedId={touchedId}
-            onAccept={handleAccept}
-            onDecline={handleDecline}
             onMarkRead={markNotificationRead}
           />
         </TabPanel>
@@ -145,23 +116,8 @@ export default function Notifications() {
           <NotificationList
             notifications={unread}
             ctx={ctx}
-            touchedId={touchedId}
-            onAccept={handleAccept}
-            onDecline={handleDecline}
             onMarkRead={markNotificationRead}
             emptyText="Nothing unread. The paper tray is empty."
-          />
-        </TabPanel>
-
-        <TabPanel value="invites">
-          <NotificationList
-            notifications={invites}
-            ctx={ctx}
-            touchedId={touchedId}
-            onAccept={handleAccept}
-            onDecline={handleDecline}
-            onMarkRead={markNotificationRead}
-            emptyText="No group invitations right now."
           />
         </TabPanel>
       </Tabs>
@@ -169,15 +125,7 @@ export default function Notifications() {
   );
 }
 
-function NotificationList({
-  notifications,
-  ctx,
-  touchedId,
-  onAccept,
-  onDecline,
-  onMarkRead,
-  emptyText,
-}) {
+function NotificationList({ notifications, ctx, onMarkRead, emptyText }) {
   if (!notifications.length) {
     return (
       <div className="paper-ink rounded-[16px] border-[2.5px] border-ink bg-[var(--plop-paper)] p-6">
@@ -194,10 +142,6 @@ function NotificationList({
           const Icon = meta.icon;
           const actor = ctx.users.find((user) => user.id === notification.actorId);
           const group = ctx.groups.find((item) => item.id === notification.groupId);
-          const isPendingInvite =
-            notification.type === "invite" &&
-            notification.inviteStatus === "pending";
-          const isTouched = touchedId === notification.id;
 
           return (
             <li
@@ -212,7 +156,6 @@ function NotificationList({
                 style={{
                   background: meta.fill,
                   borderRadius: "13px 10px 15px 9px",
-                  transform: isTouched ? "rotate(-3deg)" : "none",
                 }}
                 aria-hidden="true"
               >
@@ -229,18 +172,6 @@ function NotificationList({
                       New
                     </span>
                   ) : null}
-                  {notification.type === "invite" &&
-                  notification.inviteStatus !== "pending" ? (
-                    <Tag
-                      tone={
-                        notification.inviteStatus === "accepted"
-                          ? "mint"
-                          : "tomato"
-                      }
-                    >
-                      {notification.inviteStatus}
-                    </Tag>
-                  ) : null}
                 </div>
 
                 <p className="paper-ink mt-1.5 text-[14px] leading-snug">
@@ -254,16 +185,12 @@ function NotificationList({
                   {group ? (
                     <>
                       <span aria-hidden="true">·</span>
-                      {isPendingInvite ? (
-                        <span>{group.emoji} {group.name}</span>
-                      ) : (
-                        <Link
-                          to={`/groups/${group.id}`}
-                          className="font-bold underline decoration-dotted underline-offset-2"
-                        >
-                          {group.emoji} {group.name}
-                        </Link>
-                      )}
+                      <Link
+                        to={`/groups/${group.id}`}
+                        className="font-bold underline decoration-dotted underline-offset-2"
+                      >
+                        {group.emoji} {group.name}
+                      </Link>
                     </>
                   ) : null}
                   {notification.expenseId ? (
@@ -280,28 +207,7 @@ function NotificationList({
                 </div>
 
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  {isPendingInvite ? (
-                    <>
-                      <Button
-                        variant="mint"
-                        size="sm"
-                        iconLeft={<Check size={15} />}
-                        onClick={() => onAccept(notification)}
-                        disabled={isTouched}
-                      >
-                        Accept
-                      </Button>
-                      <Button
-                        variant="plain"
-                        size="sm"
-                        iconLeft={<X size={15} />}
-                        onClick={() => onDecline(notification)}
-                        disabled={isTouched}
-                      >
-                        Decline
-                      </Button>
-                    </>
-                  ) : !notification.read ? (
+                  {!notification.read ? (
                     <Button
                       variant="plain"
                       size="sm"

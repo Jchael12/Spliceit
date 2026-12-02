@@ -42,7 +42,7 @@ export function createDefaultState() {
 }
 
 export function createEmptyDatabase() {
-  return { users: [], states: {}, tokens: {}, intents: {} };
+  return { users: [], states: {}, tokens: {}, intents: {}, groups: {} };
 }
 
 export function normalizeDatabase(value) {
@@ -52,6 +52,7 @@ export function normalizeDatabase(value) {
     states: isObject(source.states) ? source.states : {},
     tokens: isObject(source.tokens) ? source.tokens : {},
     intents: isObject(source.intents) ? source.intents : {},
+    groups: isObject(source.groups) ? source.groups : {},
   };
 }
 

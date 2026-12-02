@@ -115,6 +115,7 @@ function commit(mutator) {
     states: { ...db.states },
     tokens: { ...db.tokens },
     intents: {},
+    groups: { ...db.groups },
   };
   for (const [userId, intents] of Object.entries(db.intents)) {
     next.intents[userId] = Array.isArray(intents) ? intents.slice() : [];
@@ -205,6 +206,350 @@ function mapWebhookStatus(value) {
   return null;
 }
 
+const GROUP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JOIN_CODE_RE = /^[A-Z0-9]{4,12}$/;
+const MAX_GROUP_BYTES = 1.5 * 1024 * 1024;
+
+function normalizeGroupDoc(value) {
+  const group = isObject(value?.group) ? value.group : {};
+  return {
+    group: {
+      ...group,
+      memberIds: Array.isArray(group.memberIds) ? group.memberIds : [],
+      pendingMemberIds: Array.isArray(group.pendingMemberIds)
+        ? group.pendingMemberIds
+        : [],
+      formerMemberIds: Array.isArray(group.formerMemberIds)
+        ? group.formerMemberIds
+        : [],
+    },
+    expenses: Array.isArray(value?.expenses) ? value.expenses : [],
+    settlements: Array.isArray(value?.settlements) ? value.settlements : [],
+    activity: Array.isArray(value?.activity) ? value.activity : [],
+  };
+}
+
+function validateGroupDoc(value) {
+  if (!isObject(value) || !isObject(value.group)) {
+    throw new HttpError(400, 'Group document must be an object');
+  }
+  const group = value.group;
+  if (typeof group.id !== 'string' || !GROUP_ID_RE.test(group.id)) {
+    throw new HttpError(400, 'Group id is invalid');
+  }
+  if (typeof group.name !== 'string' || !group.name.trim()) {
+    throw new HttpError(400, 'Group name is required');
+  }
+  for (const key of ['expenses', 'settlements', 'activity']) {
+    if (!Array.isArray(value[key])) {
+      throw new HttpError(400, 'Group ' + key + ' must be an array');
+    }
+  }
+  if (
+    !Array.isArray(group.memberIds) ||
+    group.memberIds.length > 50 ||
+    !group.memberIds.every((id) => typeof id === 'string' && UUID_RE.test(id))
+  ) {
+    throw new HttpError(400, 'Group members are invalid');
+  }
+  if (
+    group.formerMemberIds !== undefined &&
+    (!Array.isArray(group.formerMemberIds) ||
+      !group.formerMemberIds.every((id) => typeof id === 'string' && UUID_RE.test(id)))
+  ) {
+    throw new HttpError(400, 'Group former members are invalid');
+  }
+  if (JSON.stringify(value).length > MAX_GROUP_BYTES) {
+    throw new HttpError(413, 'Group data is too large');
+  }
+  return normalizeGroupDoc(value);
+}
+
+function makeJoinCode() {
+  return randomUUID().replace(/-/g, '').slice(0, 6).toUpperCase();
+}
+
+function groupRecordsFor(user) {
+  return Object.values(db.groups)
+    .filter(
+      (record) =>
+        isObject(record?.data?.group) &&
+        !record.deletedAt &&
+        Array.isArray(record.data.group.memberIds) &&
+        record.data.group.memberIds.includes(user.id),
+    )
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+}
+
+function groupDocFromRecord(record) {
+  const doc = normalizeGroupDoc(record.data);
+  doc.group.revision = Number(record.revision) || 1;
+  doc.group.joinCode = record.joinCode;
+  doc.group.createdBy = record.createdBy;
+  return doc;
+}
+
+function profilesForUser(user) {
+  const ids = new Set([user.id]);
+  for (const record of groupRecordsFor(user)) {
+    const group = record.data.group;
+    for (const id of [
+      ...(group.memberIds ?? []),
+      ...(group.formerMemberIds ?? []),
+    ]) {
+      if (typeof id === 'string') ids.add(id);
+    }
+  }
+  return db.users
+    .filter((item) => ids.has(item.id))
+    .map((item) => toPublicUser(item));
+}
+
+function groupPayload(user) {
+  return {
+    profile: toPublicUser(user),
+    groups: groupRecordsFor(user).map((record) => groupDocFromRecord(record)),
+    users: profilesForUser(user),
+  };
+}
+
+async function handleGetGroups(res, user) {
+  send(res, 200, groupPayload(user));
+}
+
+async function handlePutGroups(req, res, user) {
+  const body = parseJson(await readBody(req));
+  const items = Array.isArray(body.groups) ? body.groups : [];
+  const deletedIds = (Array.isArray(body.deletedIds) ? body.deletedIds : []).filter(
+    (id) => typeof id === 'string' && GROUP_ID_RE.test(id),
+  );
+  if (items.length > 50) throw new HttpError(413, 'Too many groups');
+
+  const saved = [];
+  const conflicts = [];
+  const removedIds = new Set();
+  const reservedCodes = new Set(
+    Object.values(db.groups)
+      .map((record) => record?.joinCode)
+      .filter((code) => typeof code === 'string'),
+  );
+
+  commit((next) => {
+    for (const raw of items) {
+      const doc = validateGroupDoc(raw);
+      const groupId = doc.group.id;
+      const existing = next.groups[groupId];
+      const incomingRevision = Math.max(0, Math.trunc(Number(doc.group.revision) || 0));
+
+      if (existing?.deletedAt) {
+        removedIds.add(groupId);
+        continue;
+      }
+
+      if (existing) {
+        const existingMembers = existing.data?.group?.memberIds ?? [];
+        if (!existingMembers.includes(user.id)) {
+          removedIds.add(groupId);
+          continue;
+        }
+
+        const expectedRevision = Number(existing.revision) || 1;
+        if (incomingRevision !== expectedRevision) {
+          conflicts.push(groupDocFromRecord(existing));
+          continue;
+        }
+
+        doc.group.revision = expectedRevision + 1;
+        doc.group.joinCode = existing.joinCode;
+        doc.group.createdBy = existing.createdBy;
+        next.groups[groupId] = {
+          ...existing,
+          data: doc,
+          revision: expectedRevision + 1,
+          updatedAt: new Date().toISOString(),
+        };
+        saved.push(doc);
+        continue;
+      }
+
+      if (!doc.group.memberIds.includes(user.id)) {
+        removedIds.add(groupId);
+        continue;
+      }
+
+      let joinCode = '';
+      do {
+        joinCode = makeJoinCode();
+      } while (reservedCodes.has(joinCode));
+      reservedCodes.add(joinCode);
+
+      doc.group.revision = 1;
+      doc.group.joinCode = joinCode;
+      doc.group.createdBy = user.id;
+      next.groups[groupId] = {
+        id: groupId,
+        joinCode,
+        data: doc,
+        createdBy: user.id,
+        revision: 1,
+        updatedAt: new Date().toISOString(),
+      };
+      saved.push(doc);
+    }
+
+    for (const groupId of deletedIds) {
+      const existing = next.groups[groupId];
+      if (!existing || existing.deletedAt || existing.createdBy !== user.id) continue;
+      next.groups[groupId] = {
+        ...existing,
+        deletedAt: new Date().toISOString(),
+        revision: (Number(existing.revision) || 1) + 1,
+      };
+      removedIds.add(groupId);
+    }
+  });
+
+  send(res, 200, {
+    ok: true,
+    groups: saved,
+    conflicts,
+    deletedIds: Array.from(removedIds),
+    users: profilesForUser(user),
+  });
+}
+
+async function handleJoinGroup(req, res, user) {
+  const body = parseJson(await readBody(req));
+  const code = String(body.code || '').trim().toUpperCase();
+  if (!JOIN_CODE_RE.test(code)) throw new HttpError(400, 'Enter a valid join code');
+
+  const record = Object.values(db.groups).find(
+    (item) => item.joinCode === code && !item.deletedAt,
+  );
+  if (!record || !isObject(record.data?.group)) {
+    throw new HttpError(404, 'No group uses that code');
+  }
+
+  let joined = null;
+  commit((next) => {
+    const current = next.groups[record.id];
+    const doc = groupDocFromRecord(current);
+    if (!doc.group.memberIds.includes(user.id)) {
+      if (doc.group.memberIds.length >= 50) {
+        throw new HttpError(409, 'This group already has 50 members');
+      }
+      doc.group.memberIds = [...doc.group.memberIds, user.id];
+      doc.group.formerMemberIds = doc.group.formerMemberIds.filter((id) => id !== user.id);
+      doc.group.pendingMemberIds = doc.group.pendingMemberIds.filter((id) => id !== user.id);
+      doc.activity = [
+        {
+          id: 'a' + randomUUID(),
+          groupId: current.id,
+          userId: user.id,
+          type: 'member_joined',
+          targetUserId: user.id,
+          date: new Date().toISOString(),
+        },
+        ...doc.activity,
+      ];
+      const revision = (Number(current.revision) || 1) + 1;
+      doc.group.revision = revision;
+      next.groups[current.id] = {
+        ...current,
+        data: doc,
+        revision,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    joined = doc;
+  });
+
+  send(res, 200, {
+    group: joined,
+    users: profilesForUser(user),
+    profile: toPublicUser(user),
+  });
+}
+
+async function handleAddGroupMember(req, res, user, groupId) {
+  const record = db.groups[groupId];
+  if (!record || record.deletedAt || !isObject(record.data?.group)) {
+    throw new HttpError(404, 'Group not found');
+  }
+  if (!record.data.group.memberIds.includes(user.id)) {
+    throw new HttpError(403, 'You are not a member of this group');
+  }
+
+  const body = parseJson(await readBody(req));
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, 'Invalid email');
+  const target = db.users.find((item) => item.email === email);
+  if (!target) {
+    throw new HttpError(
+      404,
+      'No SplitInk account uses that email yet. Ask them to sign up first.',
+    );
+  }
+
+  let updated = null;
+  commit((next) => {
+    const current = next.groups[groupId];
+    const doc = groupDocFromRecord(current);
+    if (!doc.group.memberIds.includes(target.id)) {
+      if (doc.group.memberIds.length >= 50) {
+        throw new HttpError(409, 'This group already has 50 members');
+      }
+      doc.group.memberIds = [...doc.group.memberIds, target.id];
+      doc.group.formerMemberIds = doc.group.formerMemberIds.filter((id) => id !== target.id);
+      doc.group.pendingMemberIds = doc.group.pendingMemberIds.filter((id) => id !== target.id);
+      doc.activity = [
+        {
+          id: 'a' + randomUUID(),
+          groupId,
+          userId: user.id,
+          type: 'member_joined',
+          targetUserId: target.id,
+          date: new Date().toISOString(),
+        },
+        ...doc.activity,
+      ];
+      const revision = (Number(current.revision) || 1) + 1;
+      doc.group.revision = revision;
+      next.groups[groupId] = {
+        ...current,
+        data: doc,
+        revision,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    updated = doc;
+  });
+
+  send(res, 200, {
+    group: updated,
+    users: profilesForUser(user),
+    profile: toPublicUser(user),
+  });
+}
+
+async function handlePutProfile(req, res, user) {
+  const body = parseJson(await readBody(req));
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!name) throw new HttpError(400, 'Name is required');
+
+  let profile = null;
+  commit((next) => {
+    next.users = next.users.map((item) => {
+      if (item.id !== user.id) return item;
+      profile = { ...item, name: name.slice(0, 40) };
+      return profile;
+    });
+  });
+  if (!profile) throw new HttpError(404, 'Profile not found');
+  send(res, 200, { profile: toPublicUser(profile) });
+}
+
 async function handleRegister(req, res) {
   const body = parseJson(await readBody(req));
   const email = normalizeEmail(body.email);
@@ -230,6 +575,13 @@ async function handleRegister(req, res) {
   };
   const token = createToken();
   const state = prepareState(body.state);
+  state.profile = {
+    ...state.profile,
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    currency: 'PHP',
+  };
 
   commit((next) => {
     next.users.push(user);
@@ -238,7 +590,12 @@ async function handleRegister(req, res) {
     next.tokens[token] = user.id;
   });
 
-  send(res, 200, { token, user: toPublicUser(user), state });
+  send(res, 200, {
+    token,
+    user: toPublicUser(user),
+    profile: toPublicUser(user),
+    state,
+  });
 }
 
 async function handleLogin(req, res) {
@@ -251,13 +608,25 @@ async function handleLogin(req, res) {
 
   const token = createToken();
   const state = prepareState(db.states[user.id]);
+  state.profile = {
+    ...state.profile,
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    currency: 'PHP',
+  };
   commit((next) => {
     next.tokens[token] = user.id;
     next.states[user.id] = state;
     if (!Array.isArray(next.intents[user.id])) next.intents[user.id] = [];
   });
 
-  send(res, 200, { token, user: toPublicUser(user), state });
+  send(res, 200, {
+    token,
+    user: toPublicUser(user),
+    profile: toPublicUser(user),
+    state,
+  });
 }
 
 async function handlePutState(req, res, user) {
@@ -387,18 +756,54 @@ async function requestHandler(req, res) {
 
     if (pathname === '/api/auth/me' && method === 'GET') {
       const user = requireAuth(req);
-      send(res, 200, { user: toPublicUser(user) });
+      const profile = toPublicUser(user);
+      send(res, 200, { user: profile, profile });
       return;
     }
 
     if (pathname === '/api/state' && method === 'GET') {
       const user = requireAuth(req);
-      send(res, 200, prepareState(db.states[user.id]));
+      const state = prepareState(db.states[user.id]);
+      state.profile = {
+        ...state.profile,
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        currency: 'PHP',
+      };
+      send(res, 200, state);
       return;
     }
     if (pathname === '/api/state' && method === 'PUT') {
       const user = requireAuth(req);
       await handlePutState(req, res, user);
+      return;
+    }
+
+    if (pathname === '/api/groups' && method === 'GET') {
+      const user = requireAuth(req);
+      await handleGetGroups(res, user);
+      return;
+    }
+    if (pathname === '/api/groups' && method === 'PUT') {
+      const user = requireAuth(req);
+      await handlePutGroups(req, res, user);
+      return;
+    }
+    if (pathname === '/api/groups/join' && method === 'POST') {
+      const user = requireAuth(req);
+      await handleJoinGroup(req, res, user);
+      return;
+    }
+    const memberMatch = /^\/api\/groups\/([^/]+)\/members$/.exec(pathname);
+    if (memberMatch && method === 'POST') {
+      const user = requireAuth(req);
+      await handleAddGroupMember(req, res, user, decodeURIComponent(memberMatch[1]));
+      return;
+    }
+    if (pathname === '/api/profile' && method === 'PUT') {
+      const user = requireAuth(req);
+      await handlePutProfile(req, res, user);
       return;
     }
 

@@ -190,6 +190,280 @@ async function writeState(userId, state) {
   });
 }
 
+const GROUP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JOIN_CODE_RE = /^[A-Z0-9]{4,12}$/;
+const MAX_GROUP_BYTES = 1.5 * 1024 * 1024;
+const JOIN_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function makeJoinCode() {
+  let code = "";
+  for (let index = 0; index < 6; index += 1) {
+    code +=
+      JOIN_CODE_ALPHABET[
+        Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)
+      ];
+  }
+  return code;
+}
+
+function normalizeGroupDoc(value) {
+  const group = isObject(value?.group) ? value.group : {};
+  return {
+    group: {
+      ...group,
+      memberIds: Array.isArray(group.memberIds) ? group.memberIds : [],
+      pendingMemberIds: Array.isArray(group.pendingMemberIds)
+        ? group.pendingMemberIds
+        : [],
+      formerMemberIds: Array.isArray(group.formerMemberIds)
+        ? group.formerMemberIds
+        : [],
+    },
+    expenses: Array.isArray(value?.expenses) ? value.expenses : [],
+    settlements: Array.isArray(value?.settlements) ? value.settlements : [],
+    activity: Array.isArray(value?.activity) ? value.activity : [],
+  };
+}
+
+function validateGroupDoc(value) {
+  if (!isObject(value) || !isObject(value.group)) {
+    throw new HttpError(400, "Group document must be an object");
+  }
+  const group = value.group;
+  if (typeof group.id !== "string" || !GROUP_ID_RE.test(group.id)) {
+    throw new HttpError(400, "Group id is invalid");
+  }
+  if (typeof group.name !== "string" || !group.name.trim()) {
+    throw new HttpError(400, "Group name is required");
+  }
+  for (const key of ["expenses", "settlements", "activity"]) {
+    if (!Array.isArray(value[key])) {
+      throw new HttpError(400, `Group ${key} must be an array`);
+    }
+  }
+  if (
+    !Array.isArray(group.memberIds) ||
+    group.memberIds.length > 50 ||
+    !group.memberIds.every(
+      (id) => typeof id === "string" && UUID_RE.test(id),
+    )
+  ) {
+    throw new HttpError(400, "Group members are invalid");
+  }
+  if (
+    group.formerMemberIds !== undefined &&
+    (!Array.isArray(group.formerMemberIds) ||
+      !group.formerMemberIds.every(
+        (id) => typeof id === "string" && UUID_RE.test(id),
+      ))
+  ) {
+    throw new HttpError(400, "Group former members are invalid");
+  }
+  if (JSON.stringify(value).length > MAX_GROUP_BYTES) {
+    throw new HttpError(413, "Group data is too large");
+  }
+  return normalizeGroupDoc(value);
+}
+
+async function ensureProfile(user) {
+  if (!isObject(user) || typeof user.id !== "string" || !UUID_RE.test(user.id)) {
+    throw new HttpError(401, "Unauthorized");
+  }
+  const rows = await supabaseFetch(
+    `/rest/v1/profiles?id=eq.${encode(user.id)}&select=id,name,email&limit=1`,
+  );
+  if (Array.isArray(rows) && rows[0]) return rows[0];
+
+  const profile = {
+    id: user.id,
+    name:
+      user.user_metadata?.name ||
+      user.email?.split("@")[0] ||
+      "Friend",
+    email: normalizeEmail(user.email),
+  };
+  await supabaseFetch("/rest/v1/profiles", {
+    method: "POST",
+    prefer: "resolution=ignore-duplicates",
+    body: profile,
+  });
+  return profile;
+}
+
+function groupRowMeta(row, doc) {
+  doc.group.revision = Number(row.revision) || 1;
+  doc.group.joinCode = row.join_code;
+  doc.group.createdBy = row.created_by;
+  return doc;
+}
+
+async function listProfilesForUser(user) {
+  const userIds = new Set([user.id]);
+  const memberships = await supabaseFetch(
+    `/rest/v1/group_members?user_id=eq.${encode(user.id)}&status=eq.active&select=group_id`,
+  );
+  const groupIds = (Array.isArray(memberships) ? memberships : [])
+    .map((row) => row.group_id)
+    .filter((id) => typeof id === "string" && GROUP_ID_RE.test(id));
+
+  if (groupIds.length) {
+    const rows = await supabaseFetch(
+      `/rest/v1/group_members?group_id=in.(${groupIds.map(encode).join(",")})&select=user_id`,
+    );
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (typeof row.user_id === "string" && UUID_RE.test(row.user_id)) {
+        userIds.add(row.user_id);
+      }
+    }
+  }
+
+  const ids = Array.from(userIds);
+  const rows = await supabaseFetch(
+    `/rest/v1/profiles?id=in.(${ids.map(encode).join(",")})&select=id,name,email&order=name.asc`,
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function getGroupRow(groupId) {
+  const rows = await supabaseFetch(
+    `/rest/v1/groups?id=eq.${encode(groupId)}&select=id,join_code,data,created_by,revision,deleted_at&limit=1`,
+  );
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+async function getMembership(groupId, userId) {
+  const rows = await supabaseFetch(
+    `/rest/v1/group_members?group_id=eq.${encode(groupId)}&user_id=eq.${encode(userId)}&select=status&limit=1`,
+  );
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+async function insertGroupRow(groupId, doc, joinCode, createdBy) {
+  doc.group.revision = 1;
+  doc.group.joinCode = joinCode;
+  doc.group.createdBy = createdBy;
+  await supabaseFetch("/rest/v1/groups", {
+    method: "POST",
+    body: {
+      id: groupId,
+      join_code: joinCode,
+      data: doc,
+      created_by: createdBy,
+      revision: 1,
+      updated_at: new Date().toISOString(),
+    },
+  });
+  return doc;
+}
+
+async function updateGroupRow(
+  groupId,
+  doc,
+  joinCode,
+  createdBy,
+  expectedRevision,
+) {
+  const revision = expectedRevision + 1;
+  doc.group.revision = revision;
+  doc.group.joinCode = joinCode;
+  doc.group.createdBy = createdBy;
+  const rows = await supabaseFetch(
+    `/rest/v1/groups?id=eq.${encode(groupId)}&revision=eq.${expectedRevision}&deleted_at=is.null`,
+    {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: {
+        data: doc,
+        join_code: joinCode,
+        revision,
+        updated_at: new Date().toISOString(),
+      },
+    },
+  );
+  if (!Array.isArray(rows) || !rows[0]) return null;
+  return doc;
+}
+
+async function setMemberships(groupId, doc) {
+  const active = Array.from(new Set(doc.group.memberIds));
+  const activeSet = new Set(active);
+  const former = Array.from(
+    new Set(doc.group.formerMemberIds.filter((id) => !activeSet.has(id))),
+  );
+  const rows = [
+    ...active.map((userId) => ({
+      group_id: groupId,
+      user_id: userId,
+      status: "active",
+    })),
+    ...former.map((userId) => ({
+      group_id: groupId,
+      user_id: userId,
+      status: "former",
+    })),
+  ];
+
+  if (rows.length) {
+    // Upsert first. A failed insert must not leave the group without members.
+    await supabaseFetch("/rest/v1/group_members", {
+      method: "POST",
+      prefer: "resolution=merge-duplicates",
+      body: rows,
+    });
+    await supabaseFetch(
+      `/rest/v1/group_members?group_id=eq.${encode(groupId)}&user_id=not.in.(${rows
+        .map((row) => encode(row.user_id))
+        .join(",")})`,
+      { method: "DELETE" },
+    );
+  } else {
+    await supabaseFetch(
+      `/rest/v1/group_members?group_id=eq.${encode(groupId)}`,
+      { method: "DELETE" },
+    );
+  }
+}
+
+async function readGroupDocument(groupId) {
+  const row = await getGroupRow(groupId);
+  if (!row || row.deleted_at) throw new HttpError(404, "Group not found");
+  return { row, doc: groupRowMeta(row, normalizeGroupDoc(row.data)) };
+}
+
+async function groupResponse(user, doc) {
+  return {
+    group: doc,
+    users: await listProfilesForUser(user),
+    profile: await ensureProfile(user),
+  };
+}
+
+async function saveGroupMutation(row, doc) {
+  const expectedRevision = Number(row.revision) || 1;
+  return updateGroupRow(
+    row.id,
+    doc,
+    row.join_code,
+    row.created_by,
+    expectedRevision,
+  );
+}
+
+async function mutateGroup(groupId, mutate) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { row, doc } = await readGroupDocument(groupId);
+    const next = mutate(doc);
+    if (!next) return doc;
+    const saved = await saveGroupMutation(row, next);
+    if (saved) {
+      await setMemberships(groupId, saved);
+      return saved;
+    }
+  }
+  throw new HttpError(409, "Group changed on another device. Try again.");
+}
+
 function sanitizeIntent(body) {
   const source = isObject(body) && isObject(body.intent) ? body.intent : body;
   const input = {};
@@ -330,7 +604,15 @@ async function handleRegister(req, res) {
     throw error;
   }
 
+  const profile = await ensureProfile(created);
   const state = prepareState(body.state);
+  state.profile = {
+    ...state.profile,
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    currency: "PHP",
+  };
   await writeState(created.id, state);
 
   let session;
@@ -346,6 +628,7 @@ async function handleRegister(req, res) {
   send(res, 200, {
     token: session.access_token,
     user: publicUser(created),
+    profile,
     state,
   });
 }
@@ -367,10 +650,19 @@ async function handleLogin(req, res) {
     throw error;
   }
 
+  const profile = await ensureProfile(session.user);
   const state = prepareState(await readState(session.user.id));
+  state.profile = {
+    ...state.profile,
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    currency: "PHP",
+  };
   send(res, 200, {
     token: session.access_token,
     user: publicUser(session.user),
+    profile,
     state,
   });
 }
@@ -453,6 +745,284 @@ async function handleWebhook(req, res) {
   send(res, 200, { ok: true, demo: true });
 }
 
+async function handleGetGroups(res, user) {
+  const profile = await ensureProfile(user);
+  const memberships = await supabaseFetch(
+    `/rest/v1/group_members?user_id=eq.${encode(user.id)}&status=eq.active&select=group_id`,
+  );
+  const ids = (Array.isArray(memberships) ? memberships : [])
+    .map((row) => row.group_id)
+    .filter((id) => typeof id === "string" && GROUP_ID_RE.test(id));
+
+  let docs = [];
+  if (ids.length) {
+    const rows = await supabaseFetch(
+      `/rest/v1/groups?id=in.(${ids.map(encode).join(",")})&deleted_at=is.null&select=data,created_by,join_code,revision&order=updated_at.desc`,
+    );
+    docs = (Array.isArray(rows) ? rows : [])
+      .filter((row) => isObject(row.data?.group))
+      .map((row) => groupRowMeta(row, normalizeGroupDoc(row.data)));
+  }
+
+  send(res, 200, {
+    profile,
+    groups: docs,
+    users: await listProfilesForUser(user),
+  });
+}
+
+async function handlePutGroups(req, res, user) {
+  await ensureProfile(user);
+  const body = await readJson(req);
+  const items = Array.isArray(body.groups) ? body.groups : [];
+  const deletedIds = (
+    Array.isArray(body.deletedIds) ? body.deletedIds : []
+  ).filter((id) => typeof id === "string" && GROUP_ID_RE.test(id));
+
+  if (items.length > 50) throw new HttpError(413, "Too many groups");
+
+  const saved = [];
+  const conflicts = [];
+  const removedIds = new Set();
+
+  for (const raw of items) {
+    const doc = validateGroupDoc(raw);
+    const groupId = doc.group.id;
+    const incomingRevision = Math.max(
+      0,
+      Math.trunc(Number(doc.group.revision) || 0),
+    );
+    const existing = await getGroupRow(groupId);
+
+    if (existing?.deleted_at) {
+      removedIds.add(groupId);
+      continue;
+    }
+
+    if (existing) {
+      const membership = await getMembership(groupId, user.id);
+      if (membership?.status !== "active") {
+        removedIds.add(groupId);
+        continue;
+      }
+
+      const expectedRevision = Number(existing.revision) || 1;
+      if (incomingRevision !== expectedRevision) {
+        conflicts.push(
+          groupRowMeta(existing, normalizeGroupDoc(existing.data)),
+        );
+        continue;
+      }
+
+      const savedDoc = await updateGroupRow(
+        groupId,
+        doc,
+        existing.join_code,
+        existing.created_by,
+        expectedRevision,
+      );
+      if (!savedDoc) {
+        const fresh = await getGroupRow(groupId);
+        if (!fresh || fresh.deleted_at) {
+          removedIds.add(groupId);
+          continue;
+        }
+        const freshMembership = await getMembership(groupId, user.id);
+        if (freshMembership?.status === "active") {
+          conflicts.push(groupRowMeta(fresh, normalizeGroupDoc(fresh.data)));
+        } else {
+          removedIds.add(groupId);
+        }
+        continue;
+      }
+      await setMemberships(groupId, savedDoc);
+      saved.push(savedDoc);
+      continue;
+    }
+
+    if (!doc.group.memberIds.includes(user.id)) {
+      removedIds.add(groupId);
+      continue;
+    }
+
+    let joinCode = makeJoinCode();
+    let inserted = false;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        await insertGroupRow(groupId, doc, joinCode, user.id);
+        inserted = true;
+        break;
+      } catch (error) {
+        const duplicate =
+          error.status === 409 || /duplicate|unique/i.test(error.message);
+        if (!duplicate) throw error;
+
+        const collision = await getGroupRow(groupId);
+        if (collision) {
+          if (collision.deleted_at) {
+            removedIds.add(groupId);
+          } else {
+            const collisionMembership = await getMembership(groupId, user.id);
+            if (collisionMembership?.status === "active") {
+              conflicts.push(
+                groupRowMeta(collision, normalizeGroupDoc(collision.data)),
+              );
+            } else {
+              removedIds.add(groupId);
+            }
+          }
+          break;
+        }
+
+        if (attempt >= 3) throw error;
+        joinCode = makeJoinCode();
+      }
+    }
+    if (!inserted) continue;
+    await setMemberships(groupId, doc);
+    saved.push(doc);
+  }
+
+  for (const groupId of deletedIds) {
+    const existing = await getGroupRow(groupId);
+    if (!existing || existing.deleted_at || existing.created_by !== user.id) {
+      continue;
+    }
+    await supabaseFetch(`/rest/v1/groups?id=eq.${encode(groupId)}`, {
+      method: "PATCH",
+      body: {
+        deleted_at: new Date().toISOString(),
+        revision: (Number(existing.revision) || 1) + 1,
+      },
+    });
+    await supabaseFetch(
+      `/rest/v1/group_members?group_id=eq.${encode(groupId)}`,
+      { method: "DELETE" },
+    );
+    removedIds.add(groupId);
+  }
+
+  send(res, 200, {
+    ok: true,
+    groups: saved,
+    conflicts,
+    deletedIds: Array.from(removedIds),
+    users: await listProfilesForUser(user),
+  });
+}
+
+async function handleJoinGroup(req, res, user) {
+  await ensureProfile(user);
+  const body = await readJson(req);
+  const code = String(body.code || "").trim().toUpperCase();
+  if (!JOIN_CODE_RE.test(code)) {
+    throw new HttpError(400, "Enter a valid join code");
+  }
+
+  const rows = await supabaseFetch(
+    `/rest/v1/groups?join_code=eq.${encode(code)}&deleted_at=is.null&select=id&limit=1`,
+  );
+  const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+  if (!row) throw new HttpError(404, "No group uses that code");
+
+  const doc = await mutateGroup(row.id, (current) => {
+    if (current.group.memberIds.includes(user.id)) return null;
+    if (current.group.memberIds.length >= 50) {
+      throw new HttpError(409, "This group already has 50 members");
+    }
+    current.group.memberIds = [...current.group.memberIds, user.id];
+    current.group.formerMemberIds = current.group.formerMemberIds.filter(
+      (id) => id !== user.id,
+    );
+    current.group.pendingMemberIds = current.group.pendingMemberIds.filter(
+      (id) => id !== user.id,
+    );
+    current.activity = [
+      {
+        id: `a${randomUUID()}`,
+        groupId: row.id,
+        userId: user.id,
+        type: "member_joined",
+        targetUserId: user.id,
+        date: new Date().toISOString(),
+      },
+      ...current.activity,
+    ];
+    return current;
+  });
+
+  send(res, 200, await groupResponse(user, doc));
+}
+
+async function handleAddGroupMember(req, res, user, groupId) {
+  const membership = await getMembership(groupId, user.id);
+  if (!membership || membership.status !== "active") {
+    throw new HttpError(403, "You are not a member of this group");
+  }
+
+  const body = await readJson(req);
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
+
+  const profiles = await supabaseFetch(
+    `/rest/v1/profiles?email=eq.${encode(email)}&select=id,name,email&limit=1`,
+  );
+  const target = Array.isArray(profiles) && profiles[0] ? profiles[0] : null;
+  if (!target) {
+    throw new HttpError(
+      404,
+      "No SplitInk account uses that email yet. Ask them to sign up first.",
+    );
+  }
+
+  const doc = await mutateGroup(groupId, (current) => {
+    if (current.group.memberIds.includes(target.id)) return null;
+    if (current.group.memberIds.length >= 50) {
+      throw new HttpError(409, "This group already has 50 members");
+    }
+    current.group.memberIds = [...current.group.memberIds, target.id];
+    current.group.formerMemberIds = current.group.formerMemberIds.filter(
+      (id) => id !== target.id,
+    );
+    current.group.pendingMemberIds = current.group.pendingMemberIds.filter(
+      (id) => id !== target.id,
+    );
+    current.activity = [
+      {
+        id: `a${randomUUID()}`,
+        groupId,
+        userId: user.id,
+        type: "member_joined",
+        targetUserId: target.id,
+        date: new Date().toISOString(),
+      },
+      ...current.activity,
+    ];
+    return current;
+  });
+
+  send(res, 200, await groupResponse(user, doc));
+}
+
+async function handlePutProfile(req, res, user) {
+  const body = await readJson(req);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name) throw new HttpError(400, "Name is required");
+
+  const profile = {
+    id: user.id,
+    name: name.slice(0, 40),
+    email: normalizeEmail(user.email),
+    updated_at: new Date().toISOString(),
+  };
+  await supabaseFetch("/rest/v1/profiles", {
+    method: "POST",
+    prefer: "resolution=merge-duplicates",
+    body: profile,
+  });
+  send(res, 200, { profile });
+}
+
 function getSegments(req) {
   const raw = req.query?.path;
   if (Array.isArray(raw)) return raw;
@@ -504,13 +1074,55 @@ export default async function handler(req, res) {
     }
     if (path === "auth/me" && method === "GET") {
       const user = await verifyToken(req);
-      send(res, 200, { user: publicUser(user) });
+      const profile = await ensureProfile(user);
+      send(res, 200, { user: publicUser(user), profile });
+      return;
+    }
+
+    if (path === "groups" && method === "GET") {
+      const user = await verifyToken(req);
+      await handleGetGroups(res, user);
+      return;
+    }
+    if (path === "groups" && method === "PUT") {
+      const user = await verifyToken(req);
+      await handlePutGroups(req, res, user);
+      return;
+    }
+    if (path === "groups/join" && method === "POST") {
+      const user = await verifyToken(req);
+      await handleJoinGroup(req, res, user);
+      return;
+    }
+    const memberMatch = /^groups\/([^/]+)\/members$/.exec(path);
+    if (memberMatch && method === "POST") {
+      const user = await verifyToken(req);
+      await handleAddGroupMember(
+        req,
+        res,
+        user,
+        decodeURIComponent(memberMatch[1]),
+      );
+      return;
+    }
+    if (path === "profile" && method === "PUT") {
+      const user = await verifyToken(req);
+      await handlePutProfile(req, res, user);
       return;
     }
 
     if (path === "state" && method === "GET") {
       const user = await verifyToken(req);
-      send(res, 200, prepareState(await readState(user.id)));
+      const profile = await ensureProfile(user);
+      const state = prepareState(await readState(user.id));
+      state.profile = {
+        ...state.profile,
+        id: profile.id,
+        name: profile.name,
+        email: profile.email,
+        currency: "PHP",
+      };
+      send(res, 200, state);
       return;
     }
     if (path === "state" && method === "PUT") {

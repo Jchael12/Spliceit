@@ -403,15 +403,6 @@ export const seedActivity = [
 
 export const seedNotifications = [
   {
-    id: "n1",
-    type: "invite",
-    groupId: "g5",
-    actorId: "u2",
-    date: "2026-11-17T08:30:00",
-    read: false,
-    inviteStatus: "pending",
-  },
-  {
     id: "n2",
     type: "comment",
     groupId: "g1",

@@ -41,8 +41,7 @@ Notes:
 
 ### Functional
 
-- Groups: create, edit, delete, add member, remove member, restore member.
-- Invitations: pending members stay outside `memberIds`; Accept adds membership; Decline removes invite.
+- Shared groups: create, edit, delete, add registered member, remove member, restore member, join by code.
 - Expenses: create, edit, delete, comments, edit comment, delete comment.
 - Splits: equal, exact amount, percentage, weighted shares.
 - Extras: tax, tip, recurrence, client-side receipt photos.
@@ -134,7 +133,7 @@ AppContext (single client store)
 
 Keys:
 
-- `splitink.state.v3`: app state.
+- `splitink.state.v3`: private app state plus a local cache of shared groups.
 - `splitink.sync.dirty`: unsynced local edits.
 - `splitink.auth.token`: bearer token.
 - `splitink.theme`: theme preference.
@@ -237,7 +236,7 @@ Decide these items first:
 
 1. Phase 8 goal and acceptance criteria.
 2. Whether backend must leave demo status.
-3. Whether invitations need per-account delivery.
+3. Whether join codes should become per-account invite delivery.
 4. Whether real payment gateway integration is allowed.
 5. Deployment target, HTTPS, and reverse proxy.
 6. Migration plan from state version 3.
@@ -245,10 +244,10 @@ Decide these items first:
 
 Known demo limits:
 
-- Invitations are stored in the creator's state, not delivered into another account's state.
+- Shared groups use join codes and registered account emails; there is no per-account invite inbox or email delivery.
 - Provider links open provider homepages, not real checkout sessions.
 - JSON file DB is single-process and demo-grade.
 - No password reset, email verification, rate limits, or account recovery.
 - Webhook secret is random per start in development.
-- Vercel account state is per user; friends do not share groups yet.
+- Vercel private state is per user; groups sync through shared group documents.
 - Free Supabase projects pause after one week of inactivity.

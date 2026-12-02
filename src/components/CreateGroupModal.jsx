@@ -182,12 +182,12 @@ export default function CreateGroupModal({ open, onClose, group }) {
           </p>
         ) : (
           <MultiSelect
-            label="Invite members"
+            label="Add members"
             options={memberOptions}
             value={memberIds}
             onValueChange={setMemberIds}
-            placeholder="Pick people to invite"
-            hint="You are added automatically."
+            placeholder="Pick people to add"
+            hint="You are added automatically. They can open the group right away."
             searchable
             searchLabel="Search people"
           />
