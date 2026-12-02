@@ -25,6 +25,14 @@ create unique index if not exists payment_intents_reference_key
 alter table public.user_states enable row level security;
 alter table public.payment_intents enable row level security;
 
+-- New Supabase projects no longer grant table access to service_role by default.
+-- The API uses the service-role (secret) key, so grant it explicitly.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.user_states to service_role;
+grant select, insert, update, delete on table public.payment_intents to service_role;
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to service_role;
+
 comment on table public.user_states is
   'One versioned SplitInk state snapshot per authenticated user.';
 comment on table public.payment_intents is

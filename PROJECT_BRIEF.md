@@ -94,7 +94,7 @@ AppContext (single client store)
                 |
                 v
         /api on server/index.js (local dev)
-                |        /api on api/[...path].js (Vercel)
+                |        /api on api/index.js (Vercel)
                 |                |
                 v                v
         server/data/splitink.json   Supabase Postgres + Auth
@@ -200,7 +200,7 @@ npx vercel --prod
 ```
 
 Vercel uses Supabase Free for auth, state sync, and demo payment intents.
-`api/[...path].js` keeps the existing `/api` contract and uses a server-side
+`api/index.js` keeps the existing `/api` contract and uses a server-side
 service-role key. Setup steps live in `SUPABASE_SETUP.md`. Device-only mode stays
 available without an account.
 

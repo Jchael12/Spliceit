@@ -1,6 +1,6 @@
 # Supabase Setup
 
-Supabase Free supplies Postgres, auth, storage, and edge functions. SplitInk uses Postgres and auth. Vercel calls Supabase through `api/[...path].js` with a service-role key. Browser code never sees that key.
+Supabase Free supplies Postgres, auth, storage, and edge functions. SplitInk uses Postgres and auth. Vercel calls Supabase through `api/index.js` with a service-role key. Browser code never sees that key.
 
 ## 1. Create project
 
@@ -21,6 +21,9 @@ This creates:
 - `user_states`: one versioned state snapshot per user.
 - `payment_intents`: demo payment requests.
 - RLS enabled on both tables, with no public policies. The service-role key bypasses RLS.
+- Explicit grants to `service_role`, because newer Supabase projects no longer grant new tables automatically.
+
+If your tables already existed before you added this grant block, run the `grant` lines from `supabase/schema.sql` again.
 
 ## 3. Configure auth
 
@@ -117,6 +120,16 @@ Keep the secret key or service_role key out of frontend code, git, screenshots, 
 `/api/health` returning `configured:true` only means the env vars exist.
 
 If nested endpoints return Vercel's HTML `404: NOT_FOUND` while `/api/health` returns JSON, the API router is not receiving nested paths. This project avoids that with `api/index.js` plus the `/api/(.*)` rewrite in `vercel.json`. Keep both. Vercel does not support `[...path].js` catch-all functions outside Next.js.
+
+If register fails with `permission denied for table user_states`, the database role has no table grant. Newer Supabase projects revoke automatic grants on new tables. Run this in the SQL Editor:
+
+```sql
+grant usage on schema public to service_role;
+grant select, insert, update, delete on table public.user_states to service_role;
+grant select, insert, update, delete on table public.payment_intents to service_role;
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to service_role;
+```
 
 Check these in order:
 
