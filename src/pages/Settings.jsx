@@ -65,6 +65,7 @@ export default function Settings() {
     theme,
     setTheme,
     resetDemo,
+    auth,
   } = useApp();
   const [form, setForm] = useState(() => formFromProfile(profile));
 
@@ -76,18 +77,18 @@ export default function Settings() {
     setForm((previous) => ({ ...previous, [key]: value }));
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!form.name.trim() || !form.email.trim()) {
-      toast.error("Name and email cannot be empty");
+    if (!form.name.trim()) {
+      toast.error("Name cannot be empty");
       return;
     }
-    updateProfile({
-      ...form,
-      name: form.name.trim(),
-      email: form.email.trim(),
-    });
-    toast.success("Settings saved", { burst: true });
+    try {
+      await updateProfile({ ...form, name: form.name.trim() });
+      toast.success("Settings saved", { burst: true });
+    } catch (error) {
+      toast.error(error.message || "Could not save settings.");
+    }
   };
 
   const handleReset = () => {
@@ -109,7 +110,7 @@ export default function Settings() {
       <PageHeader
         eyebrow="Your corner"
         title="Settings"
-        description="A name, an email, and the paper you like to work on. No passwords, no fuss."
+        description="Your account details and the paper you like to work on."
         actions={
           <Button
             type="submit"
@@ -146,7 +147,7 @@ export default function Settings() {
                   {form.email || "you@example.com"}
                 </p>
                 <Tag tone="periwinkle" tilt={-1} className="mt-1">
-                  Demo account
+                  {auth.mode === "cloud" ? "Cloud account" : "This device"}
                 </Tag>
               </div>
             </div>
@@ -160,12 +161,12 @@ export default function Settings() {
                 required
               />
               <TextField
-                label="Email"
+                label="Sign-in email"
                 type="email"
                 value={form.email}
-                onChange={(event) => update("email", event.target.value)}
                 maxLength={80}
-                required
+                hint="Your login email cannot be changed here."
+                disabled
               />
               <div className="sm:col-span-2 rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)] p-3">
                 <p className="paper-ink m-0 text-[13px]">

@@ -35,7 +35,7 @@ function hasReturnedError(value) {
 
 export default function AccountSheet({ open, onClose }) {
   const navigate = useNavigate();
-  const { auth, storageError, syncNow, logout } = useApp();
+  const { auth, currentUser, storageError, syncNow, logout } = useApp();
   const [busy, setBusy] = useState(false);
   const [syncError, setSyncError] = useState(null);
 
@@ -74,7 +74,7 @@ export default function AccountSheet({ open, onClose }) {
 
   const handleLogout = () => {
     logout();
-    toast.success("Signed out. Device data kept.");
+    toast.success("Signed out.");
     onClose?.();
   };
 
@@ -101,12 +101,12 @@ export default function AccountSheet({ open, onClose }) {
                 Cloud sync on
               </Tag>
             </div>
-            <p className="paper-ink mt-2 break-all text-[14px] font-bold">
-              {user?.email ?? "Cloud account connected"}
+            <p className="paper-ink mt-2 break-words text-[14px] font-bold">
+              {currentUser.name}
             </p>
-            {user?.name ? (
-              <p className="paper-soft mt-0.5 text-[12px]">{user.name}</p>
-            ) : null}
+            <p className="paper-soft mt-0.5 break-all text-[12px]">
+              {currentUser.email || user?.email || "Cloud account connected"}
+            </p>
           </>
         ) : status === "loading" ? (
           <>
@@ -138,32 +138,37 @@ export default function AccountSheet({ open, onClose }) {
       </div>
 
       <div className="mt-5 grid gap-2">
-        <Button
-          type="button"
-          variant="periwinkle"
-          iconLeft={<RefreshCw size={17} />}
-          loading={busy}
-          loadingLabel="Syncing"
-          onClick={handleSync}
-        >
-          Sync now
-        </Button>
-        <Button
-          type="button"
-          variant="plain"
-          iconLeft={<LogIn size={17} />}
-          onClick={handleSignIn}
-        >
-          Sign in / Create account
-        </Button>
-        <Button
-          type="button"
-          variant="tomato"
-          iconLeft={<LogOut size={17} />}
-          onClick={handleLogout}
-        >
-          Sign out
-        </Button>
+        {isCloud ? (
+          <Button
+            type="button"
+            variant="periwinkle"
+            iconLeft={<RefreshCw size={17} />}
+            loading={busy}
+            loadingLabel="Syncing"
+            onClick={handleSync}
+          >
+            Sync now
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="periwinkle"
+            iconLeft={<LogIn size={17} />}
+            onClick={handleSignIn}
+          >
+            Sign in / Create account
+          </Button>
+        )}
+        {isCloud ? (
+          <Button
+            type="button"
+            variant="tomato"
+            iconLeft={<LogOut size={17} />}
+            onClick={handleLogout}
+          >
+            Sign out
+          </Button>
+        ) : null}
       </div>
 
       <Callout title="PHP only" tone="info" buddy={false} className="mt-5">
