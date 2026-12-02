@@ -55,7 +55,7 @@ device-only mode. To sync across devices, create an account from Settings or
 Vercel uses Supabase Auth and bearer tokens.
 
 Security note: both backends are demo implementations. Do not use real money.
-Use test passwords only. The Supabase service-role key must stay server-side.
+Use test passwords only. The Supabase secret key or service_role key must stay server-side.
 Vercel requires `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
 `PAYMENT_WEBHOOK_SECRET`. This is not a production payment or identity system.
 

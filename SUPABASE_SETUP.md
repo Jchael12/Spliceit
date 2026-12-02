@@ -6,9 +6,9 @@ Supabase Free supplies Postgres, auth, storage, and edge functions. SplitInk use
 
 1. Go to <https://supabase.com/dashboard> and create a project.
 2. Pick the region closest to you.
-3. Open **Project Settings > API**.
+3. Open **Project Settings > API** (or **API Keys** in newer dashboards).
 4. Copy **Project URL**.
-5. Copy **service_role** key. Do not copy the anon key for this setup.
+5. Copy the **secret key**. It starts with `sb_secret_...`. Newer dashboards call the browser-safe value **publishable**; do not use it. If you only see publishable keys, open the **Legacy API keys** tab and copy **service_role** instead. Both work in `SUPABASE_SERVICE_ROLE_KEY`.
 
 ## 2. Add tables
 
@@ -36,7 +36,7 @@ In Vercel project **Settings > Environment Variables**, add:
 | Name | Value |
 | --- | --- |
 | `SUPABASE_URL` | Project URL from step 1 |
-| `SUPABASE_SERVICE_ROLE_KEY` | service_role key from step 1 |
+| `SUPABASE_SERVICE_ROLE_KEY` | secret key or legacy service_role key from step 1 |
 | `PAYMENT_WEBHOOK_SECRET` | Long random string, 32+ characters |
 
 Apply to **Production**, **Preview**, and **Development** if you use all three. Redeploy after adding them.
@@ -110,7 +110,23 @@ Use the same `PAYMENT_WEBHOOK_SECRET` when signing. Demo only. No real payment p
 
 ## Security
 
-Keep the service-role key out of frontend code, git, screenshots, and chat. If leaked, rotate it in Supabase dashboard. Use the anon key only if you later add direct browser access with RLS policies. Add rate limits before public release. Use real passwords only for test accounts. Demo payments move no money.
+Keep the secret key or service_role key out of frontend code, git, screenshots, and chat. If leaked, rotate it in Supabase dashboard. Use the publishable or anon key only if you later add direct browser access with RLS policies. Add rate limits before public release. Use real passwords only for test accounts. Demo payments move no money.
+
+## Registration fails
+
+`/api/health` returning `configured:true` only means the env vars exist.
+
+If nested endpoints return Vercel's HTML `404: NOT_FOUND` while `/api/health` returns JSON, the API router is not receiving nested paths. This project avoids that with `api/index.js` plus the `/api/(.*)` rewrite in `vercel.json`. Keep both. Vercel does not support `[...path].js` catch-all functions outside Next.js.
+
+Check these in order:
+
+1. **Key type**: `SUPABASE_SERVICE_ROLE_KEY` must start with `sb_secret_` or `eyJ` (legacy `service_role`). A `sb_publishable_` value cannot create users.
+2. **Tables**: In **Table Editor**, `public.user_states` and `public.payment_intents` must exist. If missing, run `supabase/schema.sql` in the SQL Editor.
+3. **Email provider**: In **Authentication > Providers**, make sure **Email** is enabled.
+4. **Leftover user**: A failed registration can create the auth user before state write fails. Delete that user in **Authentication > Users**, or use a new test email.
+5. **Project URL**: `SUPABASE_URL` must be only `https://xxxx.supabase.co`, not the REST URL and not a path.
+
+If it still fails, open browser DevTools > Network > click register > open the `register` request > **Response**. Also check Vercel **Deployments > latest > Runtime Logs**.
 
 ## Current limitation
 

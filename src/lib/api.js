@@ -29,6 +29,7 @@ export async function apiRequest(path, options = {}) {
   const token = getToken();
   const headers = {
     "Content-Type": "application/json",
+    Accept: "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers ?? {}),
   };
@@ -38,7 +39,18 @@ export async function apiRequest(path, options = {}) {
     headers,
   });
   const text = await response.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      const preview = text.trim().slice(0, 180);
+      throw new Error(
+        `Server returned non-JSON response (${response.status}): ${preview}`,
+      );
+    }
+  }
 
   if (!response.ok) {
     throw new Error(data?.error || `Request failed (${response.status})`);
