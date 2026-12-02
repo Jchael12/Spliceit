@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   ArrowLeftRight,
+  Copy,
   HandCoins,
   MoreHorizontal,
   Pencil,
@@ -93,6 +94,8 @@ export default function GroupDetail() {
 
   const group = groups.find((item) => item.id === groupId);
   const isMember = group?.memberIds.includes(currentUserId);
+  const canDeleteGroup =
+    !group?.createdBy || group.createdBy === currentUserId;
 
   const groupExpenses = useMemo(
     () =>
@@ -201,6 +204,15 @@ export default function GroupDetail() {
     navigate("/groups");
   };
 
+  const copyJoinCode = async () => {
+    try {
+      await navigator.clipboard.writeText(group.joinCode);
+      toast.success("Join code copied");
+    } catch {
+      toast.error("Could not copy. Select the code and copy it.");
+    }
+  };
+
   const handleDeleteSettlement = (settlement) => {
     const confirmed = window.confirm(
       "Delete this settlement record? This will change the balances shown for this group.",
@@ -260,6 +272,22 @@ export default function GroupDetail() {
             <p className="soft mt-2 max-w-2xl text-[15px] leading-relaxed">
               {group.description || "A shared place for this group's bills."}
             </p>
+            {group.joinCode ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="soft text-[12px]">Join code</span>
+                <code className="rounded-[7px] border-2 border-ink bg-[var(--plop-paper)] px-2 py-0.5 font-mono text-[14px] font-bold tracking-[0.18em] paper-ink">
+                  {group.joinCode}
+                </code>
+                <Button
+                  variant="plain"
+                  size="sm"
+                  iconLeft={<Copy size={15} />}
+                  onClick={copyJoinCode}
+                >
+                  Copy
+                </Button>
+              </div>
+            ) : null}
             <div className="mt-3 flex flex-wrap items-center gap-3">
               <div className="flex -space-x-2">
                 {members.slice(0, 5).map((member) => (
@@ -309,13 +337,17 @@ export default function GroupDetail() {
                 icon: <UserPlus size={17} />,
                 onSelect: () => setMemberOpen(true),
               },
-              "separator",
-              {
-                label: "Delete group",
-                icon: <Trash2 size={17} />,
-                danger: true,
-                onSelect: handleDelete,
-              },
+              ...(canDeleteGroup
+                ? [
+                    "separator",
+                    {
+                      label: "Delete group",
+                      icon: <Trash2 size={17} />,
+                      danger: true,
+                      onSelect: handleDelete,
+                    },
+                  ]
+                : []),
             ]}
           />
         </div>
@@ -727,10 +759,15 @@ export default function GroupDetail() {
         group={group}
         users={users}
         currentUserId={currentUserId}
-        onAdd={(userId) => {
-          addGroupMember(group.id, userId);
-          const user = users.find((item) => item.id === userId);
-          toast.success(`${user?.name} joined ${group.name}`, { burst: true });
+        onAdd={async (userId) => {
+          try {
+            const added = await addGroupMember(group.id, userId);
+            if (!added) return;
+            const user = users.find((item) => item.id === userId);
+            toast.success(`${user?.name} joined ${group.name}`, { burst: true });
+          } catch (error) {
+            toast.error(error.message || "Could not add that member.");
+          }
         }}
         onRemove={(userId) => {
           removeGroupMember(group.id, userId);

@@ -5,6 +5,7 @@
   "outputDirectory": "dist",
   "trailingSlash": false,
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/login", "destination": "/index.html" },
     { "source": "/groups/:path*", "destination": "/index.html" },
     { "source": "/expenses/:path*", "destination": "/index.html" },

@@ -1,0 +1,1166 @@
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  BODY_LIMIT_BYTES,
+  forceStateCurrency,
+  isObject,
+  isValidEmail,
+  isValidPassword,
+  normalizeEmail,
+  prepareState,
+  validateState,
+} from "../server/lib.js";
+
+// Supabase-backed implementation of the existing /api contract.
+// Service-role key stays here. Browser never sees it.
+export const config = { api: { bodyParser: false } };
+
+const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";
+const MAX_BODY_BYTES = Math.min(BODY_LIMIT_BYTES, 4 * 1024 * 1024);
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
+  "Access-Control-Allow-Headers":
+    "Content-Type,Authorization,x-payment-signature",
+  "Access-Control-Max-Age": "86400",
+};
+
+const INTENT_KEYS = [
+  "id",
+  "groupId",
+  "from",
+  "to",
+  "amount",
+  "method",
+  "note",
+  "checkoutUrl",
+  "reference",
+];
+
+class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function configured() {
+  return Boolean(SUPABASE_URL && SERVICE_KEY);
+}
+
+function send(res, status, payload) {
+  const body = Buffer.from(JSON.stringify(payload));
+  res.statusCode = status;
+  for (const [key, value] of Object.entries(CORS_HEADERS)) {
+    res.setHeader(key, value);
+  }
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Length", body.length);
+  res.end(body);
+}
+
+function readRawBody(req) {
+  if (Buffer.isBuffer(req.body)) return Promise.resolve(req.body);
+  if (typeof req.body === "string") {
+    return Promise.resolve(Buffer.from(req.body));
+  }
+  if (req.body && typeof req.body === "object") {
+    return Promise.resolve(Buffer.from(JSON.stringify(req.body)));
+  }
+
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new HttpError(413, "Request body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+async function readJson(req) {
+  const raw = await readRawBody(req);
+  if (!raw.length) return {};
+  try {
+    return JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Invalid JSON body");
+  }
+}
+
+async function supabaseFetch(path, options = {}) {
+  if (!configured()) {
+    throw new HttpError(503, "Supabase is not configured");
+  }
+
+  const {
+    method = "GET",
+    body,
+    authToken,
+    prefer,
+  } = options;
+  const headers = {
+    apikey: SERVICE_KEY,
+    Authorization: `Bearer ${authToken || SERVICE_KEY}`,
+    "Content-Type": "application/json",
+  };
+  if (prefer) headers.Prefer = prefer;
+
+  const response = await fetch(`${SUPABASE_URL}${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+
+  if (!response.ok) {
+    const message =
+      isObject(data) &&
+      (data.msg || data.message || data.error_description || data.error);
+    throw new HttpError(
+      response.status,
+      typeof message === "string" ? message : `Supabase request failed (${response.status})`,
+    );
+  }
+  return data;
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    email: user.email || "",
+    name:
+      user.user_metadata?.name ||
+      user.email?.split("@")[0] ||
+      "Friend",
+  };
+}
+
+async function verifyToken(req) {
+  const header = req.headers?.authorization;
+  const match =
+    typeof header === "string" ? /^Bearer\s+(.+)$/i.exec(header.trim()) : null;
+  if (!match) throw new HttpError(401, "Unauthorized");
+
+  const user = await supabaseFetch("/auth/v1/user", {
+    authToken: match[1].trim(),
+  });
+  if (!isObject(user) || !user.id) throw new HttpError(401, "Unauthorized");
+  return user;
+}
+
+function encode(value) {
+  return encodeURIComponent(String(value));
+}
+
+async function readState(userId) {
+  const rows = await supabaseFetch(
+    `/rest/v1/user_states?user_id=eq.${encode(userId)}&select=data&limit=1`,
+  );
+  return Array.isArray(rows) && rows[0] ? rows[0].data : null;
+}
+
+async function writeState(userId, state) {
+  await supabaseFetch("/rest/v1/user_states", {
+    method: "POST",
+    prefer: "resolution=merge-duplicates",
+    body: {
+      user_id: userId,
+      version: state.version,
+      data: state,
+      updated_at: new Date().toISOString(),
+    },
+  });
+}
+
+const GROUP_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JOIN_CODE_RE = /^[A-Z0-9]{4,12}$/;
+const MAX_GROUP_BYTES = 1.5 * 1024 * 1024;
+const JOIN_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function makeJoinCode() {
+  let code = "";
+  for (let index = 0; index < 6; index += 1) {
+    code +=
+      JOIN_CODE_ALPHABET[
+        Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)
+      ];
+  }
+  return code;
+}
+
+function normalizeGroupDoc(value) {
+  const group = isObject(value?.group) ? value.group : {};
+  return {
+    group: {
+      ...group,
+      memberIds: Array.isArray(group.memberIds) ? group.memberIds : [],
+      pendingMemberIds: Array.isArray(group.pendingMemberIds)
+        ? group.pendingMemberIds
+        : [],
+      formerMemberIds: Array.isArray(group.formerMemberIds)
+        ? group.formerMemberIds
+        : [],
+    },
+    expenses: Array.isArray(value?.expenses) ? value.expenses : [],
+    settlements: Array.isArray(value?.settlements) ? value.settlements : [],
+    activity: Array.isArray(value?.activity) ? value.activity : [],
+  };
+}
+
+function validateGroupDoc(value) {
+  if (!isObject(value) || !isObject(value.group)) {
+    throw new HttpError(400, "Group document must be an object");
+  }
+  const group = value.group;
+  if (typeof group.id !== "string" || !GROUP_ID_RE.test(group.id)) {
+    throw new HttpError(400, "Group id is invalid");
+  }
+  if (typeof group.name !== "string" || !group.name.trim()) {
+    throw new HttpError(400, "Group name is required");
+  }
+  for (const key of ["expenses", "settlements", "activity"]) {
+    if (!Array.isArray(value[key])) {
+      throw new HttpError(400, `Group ${key} must be an array`);
+    }
+  }
+  if (
+    !Array.isArray(group.memberIds) ||
+    group.memberIds.length > 50 ||
+    !group.memberIds.every(
+      (id) => typeof id === "string" && UUID_RE.test(id),
+    )
+  ) {
+    throw new HttpError(400, "Group members are invalid");
+  }
+  if (
+    group.formerMemberIds !== undefined &&
+    (!Array.isArray(group.formerMemberIds) ||
+      !group.formerMemberIds.every(
+        (id) => typeof id === "string" && UUID_RE.test(id),
+      ))
+  ) {
+    throw new HttpError(400, "Group former members are invalid");
+  }
+  if (JSON.stringify(value).length > MAX_GROUP_BYTES) {
+    throw new HttpError(413, "Group data is too large");
+  }
+  return normalizeGroupDoc(value);
+}
+
+async function ensureProfile(user) {
+  if (!isObject(user) || typeof user.id !== "string" || !UUID_RE.test(user.id)) {
+    throw new HttpError(401, "Unauthorized");
+  }
+  const rows = await supabaseFetch(
+    `/rest/v1/profiles?id=eq.${encode(user.id)}&select=id,name,email&limit=1`,
+  );
+  if (Array.isArray(rows) && rows[0]) return rows[0];
+
+  const profile = {
+    id: user.id,
+    name:
+      user.user_metadata?.name ||
+      user.email?.split("@")[0] ||
+      "Friend",
+    email: normalizeEmail(user.email),
+  };
+  await supabaseFetch("/rest/v1/profiles", {
+    method: "POST",
+    prefer: "resolution=ignore-duplicates",
+    body: profile,
+  });
+  return profile;
+}
+
+function groupRowMeta(row, doc) {
+  doc.group.revision = Number(row.revision) || 1;
+  doc.group.joinCode = row.join_code;
+  doc.group.createdBy = row.created_by;
+  return doc;
+}
+
+async function listProfilesForUser(user) {
+  const userIds = new Set([user.id]);
+  const memberships = await supabaseFetch(
+    `/rest/v1/group_members?user_id=eq.${encode(user.id)}&status=eq.active&select=group_id`,
+  );
+  const groupIds = (Array.isArray(memberships) ? memberships : [])
+    .map((row) => row.group_id)
+    .filter((id) => typeof id === "string" && GROUP_ID_RE.test(id));
+
+  if (groupIds.length) {
+    const rows = await supabaseFetch(
+      `/rest/v1/group_members?group_id=in.(${groupIds.map(encode).join(",")})&select=user_id`,
+    );
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (typeof row.user_id === "string" && UUID_RE.test(row.user_id)) {
+        userIds.add(row.user_id);
+      }
+    }
+  }
+
+  const ids = Array.from(userIds);
+  const rows = await supabaseFetch(
+    `/rest/v1/profiles?id=in.(${ids.map(encode).join(",")})&select=id,name,email&order=name.asc`,
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function getGroupRow(groupId) {
+  const rows = await supabaseFetch(
+    `/rest/v1/groups?id=eq.${encode(groupId)}&select=id,join_code,data,created_by,revision,deleted_at&limit=1`,
+  );
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+async function getMembership(groupId, userId) {
+  const rows = await supabaseFetch(
+    `/rest/v1/group_members?group_id=eq.${encode(groupId)}&user_id=eq.${encode(userId)}&select=status&limit=1`,
+  );
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+async function insertGroupRow(groupId, doc, joinCode, createdBy) {
+  doc.group.revision = 1;
+  doc.group.joinCode = joinCode;
+  doc.group.createdBy = createdBy;
+  await supabaseFetch("/rest/v1/groups", {
+    method: "POST",
+    body: {
+      id: groupId,
+      join_code: joinCode,
+      data: doc,
+      created_by: createdBy,
+      revision: 1,
+      updated_at: new Date().toISOString(),
+    },
+  });
+  return doc;
+}
+
+async function updateGroupRow(
+  groupId,
+  doc,
+  joinCode,
+  createdBy,
+  expectedRevision,
+) {
+  const revision = expectedRevision + 1;
+  doc.group.revision = revision;
+  doc.group.joinCode = joinCode;
+  doc.group.createdBy = createdBy;
+  const rows = await supabaseFetch(
+    `/rest/v1/groups?id=eq.${encode(groupId)}&revision=eq.${expectedRevision}&deleted_at=is.null`,
+    {
+      method: "PATCH",
+      prefer: "return=representation",
+      body: {
+        data: doc,
+        join_code: joinCode,
+        revision,
+        updated_at: new Date().toISOString(),
+      },
+    },
+  );
+  if (!Array.isArray(rows) || !rows[0]) return null;
+  return doc;
+}
+
+async function setMemberships(groupId, doc) {
+  const active = Array.from(new Set(doc.group.memberIds));
+  const activeSet = new Set(active);
+  const former = Array.from(
+    new Set(doc.group.formerMemberIds.filter((id) => !activeSet.has(id))),
+  );
+  const rows = [
+    ...active.map((userId) => ({
+      group_id: groupId,
+      user_id: userId,
+      status: "active",
+    })),
+    ...former.map((userId) => ({
+      group_id: groupId,
+      user_id: userId,
+      status: "former",
+    })),
+  ];
+
+  if (rows.length) {
+    // Upsert first. A failed insert must not leave the group without members.
+    await supabaseFetch("/rest/v1/group_members", {
+      method: "POST",
+      prefer: "resolution=merge-duplicates",
+      body: rows,
+    });
+    await supabaseFetch(
+      `/rest/v1/group_members?group_id=eq.${encode(groupId)}&user_id=not.in.(${rows
+        .map((row) => encode(row.user_id))
+        .join(",")})`,
+      { method: "DELETE" },
+    );
+  } else {
+    await supabaseFetch(
+      `/rest/v1/group_members?group_id=eq.${encode(groupId)}`,
+      { method: "DELETE" },
+    );
+  }
+}
+
+async function readGroupDocument(groupId) {
+  const row = await getGroupRow(groupId);
+  if (!row || row.deleted_at) throw new HttpError(404, "Group not found");
+  return { row, doc: groupRowMeta(row, normalizeGroupDoc(row.data)) };
+}
+
+async function groupResponse(user, doc) {
+  return {
+    group: doc,
+    users: await listProfilesForUser(user),
+    profile: await ensureProfile(user),
+  };
+}
+
+async function saveGroupMutation(row, doc) {
+  const expectedRevision = Number(row.revision) || 1;
+  return updateGroupRow(
+    row.id,
+    doc,
+    row.join_code,
+    row.created_by,
+    expectedRevision,
+  );
+}
+
+async function mutateGroup(groupId, mutate) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { row, doc } = await readGroupDocument(groupId);
+    const next = mutate(doc);
+    if (!next) return doc;
+    const saved = await saveGroupMutation(row, next);
+    if (saved) {
+      await setMemberships(groupId, saved);
+      return saved;
+    }
+  }
+  throw new HttpError(409, "Group changed on another device. Try again.");
+}
+
+function sanitizeIntent(body) {
+  const source = isObject(body) && isObject(body.intent) ? body.intent : body;
+  const input = {};
+  for (const key of INTENT_KEYS) {
+    if (isObject(source) && source[key] !== undefined) input[key] = source[key];
+  }
+  if (!input.id) input.id = randomUUID();
+  const id = String(input.id);
+  const amount = Number(input.amount);
+
+  return {
+    id,
+    groupId: String(input.groupId ?? ""),
+    from: String(input.from ?? ""),
+    to: String(input.to ?? ""),
+    amount: Number.isFinite(amount) ? amount : 0,
+    method: String(input.method ?? ""),
+    note: String(input.note ?? ""),
+    checkoutUrl: String(input.checkoutUrl ?? ""),
+    reference: String(input.reference || `SPI-${id}`),
+    status: "pending",
+    createdAt:
+      isObject(source) && source.createdAt
+        ? source.createdAt
+        : new Date().toISOString(),
+    confirmedAt: null,
+    cancelledAt: null,
+    settlementId: null,
+  };
+}
+
+async function readIntent(userId, id) {
+  const rows = await supabaseFetch(
+    `/rest/v1/payment_intents?user_id=eq.${encode(userId)}&id=eq.${encode(id)}&select=status,data&limit=1`,
+  );
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+async function listIntents(userId) {
+  const rows = await supabaseFetch(
+    `/rest/v1/payment_intents?user_id=eq.${encode(userId)}&select=data&order=created_at.asc`,
+  );
+  return Array.isArray(rows)
+    ? rows.map((row) => row.data).filter(Boolean)
+    : [];
+}
+
+async function insertIntent(userId, intent) {
+  await supabaseFetch("/rest/v1/payment_intents", {
+    method: "POST",
+    prefer: "resolution=ignore-duplicates",
+    body: {
+      user_id: userId,
+      id: intent.id,
+      reference: intent.reference,
+      status: intent.status,
+      data: intent,
+    },
+  });
+}
+
+async function patchIntent(userId, id, intent) {
+  await supabaseFetch(
+    `/rest/v1/payment_intents?user_id=eq.${encode(userId)}&id=eq.${encode(id)}`,
+    {
+      method: "PATCH",
+      body: { status: intent.status, data: intent },
+    },
+  );
+}
+
+async function findIntent(reference) {
+  const byReference = await supabaseFetch(
+    `/rest/v1/payment_intents?reference=eq.${encode(reference)}&select=user_id,id,status,data&limit=1`,
+  );
+  if (Array.isArray(byReference) && byReference[0]) return byReference[0];
+
+  const byId = await supabaseFetch(
+    `/rest/v1/payment_intents?id=eq.${encode(reference)}&select=user_id,id,status,data&limit=1`,
+  );
+  return Array.isArray(byId) && byId[0] ? byId[0] : null;
+}
+
+function signatureMatches(raw, provided, secret) {
+  if (!secret) return false;
+  const expected = createHmac("sha256", secret).update(raw).digest("hex");
+  let value = Array.isArray(provided) ? provided[0] : provided;
+  if (typeof value !== "string") return false;
+  value = value.trim();
+  if (value.toLowerCase().startsWith("sha256=")) value = value.slice(7);
+  if (!/^[0-9a-fA-F]{64}$/.test(value)) return false;
+  return timingSafeEqual(
+    Buffer.from(expected, "hex"),
+    Buffer.from(value, "hex"),
+  );
+}
+
+function mapWebhookStatus(value) {
+  const status = String(value || "").toLowerCase();
+  if (["paid", "completed", "complete", "success", "succeeded"].includes(status)) {
+    return "paid";
+  }
+  if (["cancelled", "canceled", "failed", "expired"].includes(status)) {
+    return "cancelled";
+  }
+  return null;
+}
+
+async function handleRegister(req, res) {
+  const body = await readJson(req);
+  const email = normalizeEmail(body.email);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+
+  if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
+  if (!isValidPassword(body.password)) {
+    throw new HttpError(400, "Password must have at least 6 characters");
+  }
+  if (!name) throw new HttpError(400, "Name is required");
+
+  let created;
+  try {
+    created = await supabaseFetch("/auth/v1/admin/users", {
+      method: "POST",
+      body: {
+        email,
+        password: body.password,
+        email_confirm: true,
+        user_metadata: { name },
+      },
+    });
+  } catch (error) {
+    if (
+      error.status === 422 ||
+      /already registered|already exists/i.test(error.message)
+    ) {
+      throw new HttpError(409, "Email already registered");
+    }
+    throw error;
+  }
+
+  const profile = await ensureProfile(created);
+  const state = prepareState(body.state);
+  state.profile = {
+    ...state.profile,
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    currency: "PHP",
+  };
+  await writeState(created.id, state);
+
+  let session;
+  try {
+    session = await supabaseFetch("/auth/v1/token?grant_type=password", {
+      method: "POST",
+      body: { email, password: body.password },
+    });
+  } catch {
+    throw new HttpError(502, "Account created. Sign in to continue.");
+  }
+
+  send(res, 200, {
+    token: session.access_token,
+    user: publicUser(created),
+    profile,
+    state,
+  });
+}
+
+async function handleLogin(req, res) {
+  const body = await readJson(req);
+  const email = normalizeEmail(body.email);
+
+  let session;
+  try {
+    session = await supabaseFetch("/auth/v1/token?grant_type=password", {
+      method: "POST",
+      body: { email, password: body.password },
+    });
+  } catch (error) {
+    if (error.status === 400 || error.status === 401) {
+      throw new HttpError(401, "Invalid email or password");
+    }
+    throw error;
+  }
+
+  const profile = await ensureProfile(session.user);
+  const state = prepareState(await readState(session.user.id));
+  state.profile = {
+    ...state.profile,
+    id: profile.id,
+    name: profile.name,
+    email: profile.email,
+    currency: "PHP",
+  };
+  send(res, 200, {
+    token: session.access_token,
+    user: publicUser(session.user),
+    profile,
+    state,
+  });
+}
+
+async function handlePutState(req, res, user) {
+  const body = await readJson(req);
+  const candidate =
+    isObject(body) && Object.prototype.hasOwnProperty.call(body, "state")
+      ? body.state
+      : body;
+  const result = validateState(forceStateCurrency(candidate));
+  if (!result.valid) throw new HttpError(400, result.error);
+
+  await writeState(user.id, result.state);
+  send(res, 200, { ok: true, state: result.state });
+}
+
+async function handleCreateIntent(req, res, user) {
+  const body = await readJson(req);
+  const intent = sanitizeIntent(body);
+  const existing = await readIntent(user.id, intent.id);
+  if (existing) {
+    send(res, 200, { intent: existing.data, demo: true });
+    return;
+  }
+
+  await insertIntent(user.id, intent);
+  send(res, 200, { intent, demo: true });
+}
+
+async function handleConfirmIntent(res, user, id) {
+  const row = await readIntent(user.id, id);
+  if (!row) throw new HttpError(404, "Intent not found");
+
+  const intent = { ...row.data };
+  if (row.status !== "paid" && row.status !== "cancelled") {
+    intent.status = "paid";
+    intent.confirmedAt = new Date().toISOString();
+    await patchIntent(user.id, id, intent);
+  }
+
+  send(res, 200, { intent, demo: true });
+}
+
+async function handleWebhook(req, res) {
+  const raw = await readRawBody(req);
+  if (!signatureMatches(raw, req.headers["x-payment-signature"], WEBHOOK_SECRET)) {
+    throw new HttpError(401, "Invalid webhook signature");
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(raw.toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Invalid JSON body");
+  }
+
+  const status = mapWebhookStatus(payload.status);
+  if (!status) throw new HttpError(400, "Unsupported webhook status");
+
+  const references = [payload.reference, payload.id].filter(
+    (value) => typeof value === "string" && value,
+  );
+  if (!references.length) throw new HttpError(404, "Intent not found");
+
+  let row = null;
+  for (const reference of references) {
+    row = await findIntent(reference);
+    if (row) break;
+  }
+  if (!row) throw new HttpError(404, "Intent not found");
+
+  if (row.status !== "paid" && row.status !== "cancelled") {
+    const intent = { ...row.data, status };
+    if (status === "paid") intent.confirmedAt = new Date().toISOString();
+    if (status === "cancelled") intent.cancelledAt = new Date().toISOString();
+    await patchIntent(row.user_id, row.id, intent);
+  }
+
+  send(res, 200, { ok: true, demo: true });
+}
+
+async function handleGetGroups(res, user) {
+  const profile = await ensureProfile(user);
+  const memberships = await supabaseFetch(
+    `/rest/v1/group_members?user_id=eq.${encode(user.id)}&status=eq.active&select=group_id`,
+  );
+  const ids = (Array.isArray(memberships) ? memberships : [])
+    .map((row) => row.group_id)
+    .filter((id) => typeof id === "string" && GROUP_ID_RE.test(id));
+
+  let docs = [];
+  if (ids.length) {
+    const rows = await supabaseFetch(
+      `/rest/v1/groups?id=in.(${ids.map(encode).join(",")})&deleted_at=is.null&select=data,created_by,join_code,revision&order=updated_at.desc`,
+    );
+    docs = (Array.isArray(rows) ? rows : [])
+      .filter((row) => isObject(row.data?.group))
+      .map((row) => groupRowMeta(row, normalizeGroupDoc(row.data)));
+  }
+
+  send(res, 200, {
+    profile,
+    groups: docs,
+    users: await listProfilesForUser(user),
+  });
+}
+
+async function handlePutGroups(req, res, user) {
+  await ensureProfile(user);
+  const body = await readJson(req);
+  const items = Array.isArray(body.groups) ? body.groups : [];
+  const deletedIds = (
+    Array.isArray(body.deletedIds) ? body.deletedIds : []
+  ).filter((id) => typeof id === "string" && GROUP_ID_RE.test(id));
+
+  if (items.length > 50) throw new HttpError(413, "Too many groups");
+
+  const saved = [];
+  const conflicts = [];
+  const removedIds = new Set();
+
+  for (const raw of items) {
+    const doc = validateGroupDoc(raw);
+    const groupId = doc.group.id;
+    const incomingRevision = Math.max(
+      0,
+      Math.trunc(Number(doc.group.revision) || 0),
+    );
+    const existing = await getGroupRow(groupId);
+
+    if (existing?.deleted_at) {
+      removedIds.add(groupId);
+      continue;
+    }
+
+    if (existing) {
+      const membership = await getMembership(groupId, user.id);
+      if (membership?.status !== "active") {
+        removedIds.add(groupId);
+        continue;
+      }
+
+      const expectedRevision = Number(existing.revision) || 1;
+      if (incomingRevision !== expectedRevision) {
+        conflicts.push(
+          groupRowMeta(existing, normalizeGroupDoc(existing.data)),
+        );
+        continue;
+      }
+
+      const savedDoc = await updateGroupRow(
+        groupId,
+        doc,
+        existing.join_code,
+        existing.created_by,
+        expectedRevision,
+      );
+      if (!savedDoc) {
+        const fresh = await getGroupRow(groupId);
+        if (!fresh || fresh.deleted_at) {
+          removedIds.add(groupId);
+          continue;
+        }
+        const freshMembership = await getMembership(groupId, user.id);
+        if (freshMembership?.status === "active") {
+          conflicts.push(groupRowMeta(fresh, normalizeGroupDoc(fresh.data)));
+        } else {
+          removedIds.add(groupId);
+        }
+        continue;
+      }
+      await setMemberships(groupId, savedDoc);
+      saved.push(savedDoc);
+      continue;
+    }
+
+    if (!doc.group.memberIds.includes(user.id)) {
+      removedIds.add(groupId);
+      continue;
+    }
+
+    let joinCode = makeJoinCode();
+    let inserted = false;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      try {
+        await insertGroupRow(groupId, doc, joinCode, user.id);
+        inserted = true;
+        break;
+      } catch (error) {
+        const duplicate =
+          error.status === 409 || /duplicate|unique/i.test(error.message);
+        if (!duplicate) throw error;
+
+        const collision = await getGroupRow(groupId);
+        if (collision) {
+          if (collision.deleted_at) {
+            removedIds.add(groupId);
+          } else {
+            const collisionMembership = await getMembership(groupId, user.id);
+            if (collisionMembership?.status === "active") {
+              conflicts.push(
+                groupRowMeta(collision, normalizeGroupDoc(collision.data)),
+              );
+            } else {
+              removedIds.add(groupId);
+            }
+          }
+          break;
+        }
+
+        if (attempt >= 3) throw error;
+        joinCode = makeJoinCode();
+      }
+    }
+    if (!inserted) continue;
+    await setMemberships(groupId, doc);
+    saved.push(doc);
+  }
+
+  for (const groupId of deletedIds) {
+    const existing = await getGroupRow(groupId);
+    if (!existing || existing.deleted_at || existing.created_by !== user.id) {
+      continue;
+    }
+    await supabaseFetch(`/rest/v1/groups?id=eq.${encode(groupId)}`, {
+      method: "PATCH",
+      body: {
+        deleted_at: new Date().toISOString(),
+        revision: (Number(existing.revision) || 1) + 1,
+      },
+    });
+    await supabaseFetch(
+      `/rest/v1/group_members?group_id=eq.${encode(groupId)}`,
+      { method: "DELETE" },
+    );
+    removedIds.add(groupId);
+  }
+
+  send(res, 200, {
+    ok: true,
+    groups: saved,
+    conflicts,
+    deletedIds: Array.from(removedIds),
+    users: await listProfilesForUser(user),
+  });
+}
+
+async function handleJoinGroup(req, res, user) {
+  await ensureProfile(user);
+  const body = await readJson(req);
+  const code = String(body.code || "").trim().toUpperCase();
+  if (!JOIN_CODE_RE.test(code)) {
+    throw new HttpError(400, "Enter a valid join code");
+  }
+
+  const rows = await supabaseFetch(
+    `/rest/v1/groups?join_code=eq.${encode(code)}&deleted_at=is.null&select=id&limit=1`,
+  );
+  const row = Array.isArray(rows) && rows[0] ? rows[0] : null;
+  if (!row) throw new HttpError(404, "No group uses that code");
+
+  const doc = await mutateGroup(row.id, (current) => {
+    if (current.group.memberIds.includes(user.id)) return null;
+    if (current.group.memberIds.length >= 50) {
+      throw new HttpError(409, "This group already has 50 members");
+    }
+    current.group.memberIds = [...current.group.memberIds, user.id];
+    current.group.formerMemberIds = current.group.formerMemberIds.filter(
+      (id) => id !== user.id,
+    );
+    current.group.pendingMemberIds = current.group.pendingMemberIds.filter(
+      (id) => id !== user.id,
+    );
+    current.activity = [
+      {
+        id: `a${randomUUID()}`,
+        groupId: row.id,
+        userId: user.id,
+        type: "member_joined",
+        targetUserId: user.id,
+        date: new Date().toISOString(),
+      },
+      ...current.activity,
+    ];
+    return current;
+  });
+
+  send(res, 200, await groupResponse(user, doc));
+}
+
+async function handleAddGroupMember(req, res, user, groupId) {
+  const membership = await getMembership(groupId, user.id);
+  if (!membership || membership.status !== "active") {
+    throw new HttpError(403, "You are not a member of this group");
+  }
+
+  const body = await readJson(req);
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
+
+  const profiles = await supabaseFetch(
+    `/rest/v1/profiles?email=eq.${encode(email)}&select=id,name,email&limit=1`,
+  );
+  const target = Array.isArray(profiles) && profiles[0] ? profiles[0] : null;
+  if (!target) {
+    throw new HttpError(
+      404,
+      "No SplitInk account uses that email yet. Ask them to sign up first.",
+    );
+  }
+
+  const doc = await mutateGroup(groupId, (current) => {
+    if (current.group.memberIds.includes(target.id)) return null;
+    if (current.group.memberIds.length >= 50) {
+      throw new HttpError(409, "This group already has 50 members");
+    }
+    current.group.memberIds = [...current.group.memberIds, target.id];
+    current.group.formerMemberIds = current.group.formerMemberIds.filter(
+      (id) => id !== target.id,
+    );
+    current.group.pendingMemberIds = current.group.pendingMemberIds.filter(
+      (id) => id !== target.id,
+    );
+    current.activity = [
+      {
+        id: `a${randomUUID()}`,
+        groupId,
+        userId: user.id,
+        type: "member_joined",
+        targetUserId: target.id,
+        date: new Date().toISOString(),
+      },
+      ...current.activity,
+    ];
+    return current;
+  });
+
+  send(res, 200, await groupResponse(user, doc));
+}
+
+async function handlePutProfile(req, res, user) {
+  const body = await readJson(req);
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name) throw new HttpError(400, "Name is required");
+
+  const profile = {
+    id: user.id,
+    name: name.slice(0, 40),
+    email: normalizeEmail(user.email),
+    updated_at: new Date().toISOString(),
+  };
+  await supabaseFetch("/rest/v1/profiles", {
+    method: "POST",
+    prefer: "resolution=merge-duplicates",
+    body: profile,
+  });
+  send(res, 200, { profile });
+}
+
+function getSegments(req) {
+  const raw = req.query?.path;
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === "string" && raw) return raw.split("/");
+
+  const pathname = new URL(req.url || "/", "http://localhost").pathname;
+  const match = /^\/api\/?(.*)$/.exec(pathname);
+  return match && match[1] ? match[1].split("/") : [];
+}
+
+export default async function handler(req, res) {
+  const path = getSegments(req).join("/");
+  const method = req.method || "GET";
+
+  if (req.method === "OPTIONS") {
+    res.statusCode = 204;
+    for (const [key, value] of Object.entries(CORS_HEADERS)) {
+      res.setHeader(key, value);
+    }
+    res.end();
+    return;
+  }
+
+  try {
+    if (path === "health" && method === "GET") {
+      send(res, 200, {
+        ok: true,
+        version: 2,
+        backend: "supabase",
+        configured: configured(),
+      });
+      return;
+    }
+
+    if (!configured()) {
+      throw new HttpError(
+        503,
+        "Supabase is not configured. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.",
+      );
+    }
+
+    if (path === "auth/register" && method === "POST") {
+      await handleRegister(req, res);
+      return;
+    }
+    if (path === "auth/login" && method === "POST") {
+      await handleLogin(req, res);
+      return;
+    }
+    if (path === "auth/me" && method === "GET") {
+      const user = await verifyToken(req);
+      const profile = await ensureProfile(user);
+      send(res, 200, { user: publicUser(user), profile });
+      return;
+    }
+
+    if (path === "groups" && method === "GET") {
+      const user = await verifyToken(req);
+      await handleGetGroups(res, user);
+      return;
+    }
+    if (path === "groups" && method === "PUT") {
+      const user = await verifyToken(req);
+      await handlePutGroups(req, res, user);
+      return;
+    }
+    if (path === "groups/join" && method === "POST") {
+      const user = await verifyToken(req);
+      await handleJoinGroup(req, res, user);
+      return;
+    }
+    const memberMatch = /^groups\/([^/]+)\/members$/.exec(path);
+    if (memberMatch && method === "POST") {
+      const user = await verifyToken(req);
+      await handleAddGroupMember(
+        req,
+        res,
+        user,
+        decodeURIComponent(memberMatch[1]),
+      );
+      return;
+    }
+    if (path === "profile" && method === "PUT") {
+      const user = await verifyToken(req);
+      await handlePutProfile(req, res, user);
+      return;
+    }
+
+    if (path === "state" && method === "GET") {
+      const user = await verifyToken(req);
+      const profile = await ensureProfile(user);
+      const state = prepareState(await readState(user.id));
+      state.profile = {
+        ...state.profile,
+        id: profile.id,
+        name: profile.name,
+        email: profile.email,
+        currency: "PHP",
+      };
+      send(res, 200, state);
+      return;
+    }
+    if (path === "state" && method === "PUT") {
+      const user = await verifyToken(req);
+      await handlePutState(req, res, user);
+      return;
+    }
+
+    if (path === "payments/webhook" && method === "POST") {
+      await handleWebhook(req, res);
+      return;
+    }
+    if (path === "payments/intents" && method === "POST") {
+      const user = await verifyToken(req);
+      await handleCreateIntent(req, res, user);
+      return;
+    }
+    if (path === "payments/intents" && method === "GET") {
+      const user = await verifyToken(req);
+      send(res, 200, { intents: await listIntents(user.id), demo: true });
+      return;
+    }
+
+    const confirmMatch = /^payments\/intents\/([^/]+)\/confirm$/.exec(path);
+    if (confirmMatch && method === "POST") {
+      const user = await verifyToken(req);
+      await handleConfirmIntent(res, user, decodeURIComponent(confirmMatch[1]));
+      return;
+    }
+
+    throw new HttpError(404, "Not found");
+  } catch (error) {
+    const status = error instanceof HttpError ? error.status : 500;
+    const payload = {
+      error: status === 500 ? "Internal server error" : error.message,
+    };
+    if (path.startsWith("payments")) payload.demo = true;
+    if (status === 500) console.error(error);
+    send(res, status, payload);
+  }
+}
