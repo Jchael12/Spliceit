@@ -97,6 +97,11 @@ const clearGroupDirty = () => {
     // Memory state still works when storage is unavailable.
   }
 };
+<<<<<<< HEAD
+=======
+
+const clone = (value) => JSON.parse(JSON.stringify(value));
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
 
 const isValidRecords = (value) =>
   Array.isArray(value) &&
@@ -216,6 +221,7 @@ const privateSnapshot = (state) => ({
   activity: [],
 });
 
+<<<<<<< HEAD
 const stripLegacyDemo = (state) => {
   if (!hasLegacyDemoGroups(state.groups)) return state;
   const legacyIds = new Set(
@@ -237,6 +243,8 @@ const stripLegacyDemo = (state) => {
   };
 };
 
+=======
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
 /** Server payloads get the same guard as localStorage payloads. */
 const normalizeRemoteState = (state) => {
   if (!state || typeof state !== "object" || Array.isArray(state)) {
@@ -260,9 +268,13 @@ const normalizeRemoteState = (state) => {
 
 export function AppProvider({ children }) {
   const [initialState] = useState(readStoredState);
+<<<<<<< HEAD
   const [users, setUsers] = useState(() => [
     profileToUser(initialState.profile),
   ]);
+=======
+  const [users, setUsers] = useState(seedUsers);
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
   const [theme, setThemeState] = useState(readStoredTheme);
   const [groups, setGroups] = useState(initialState.groups);
   const [expenses, setExpenses] = useState(initialState.expenses);
@@ -293,6 +305,15 @@ export function AppProvider({ children }) {
   const latestGroupDocsRef = useRef({ groups, expenses, settlements, activity });
 
   const currentUserId = profile.id || LOCAL_USER_ID;
+
+  useEffect(() => {
+    latestGroupDocsRef.current = {
+      groups,
+      expenses,
+      settlements,
+      activity,
+    };
+  }, [activity, expenses, groups, settlements]);
 
   useEffect(() => {
     latestGroupDocsRef.current = {
@@ -472,8 +493,12 @@ export function AppProvider({ children }) {
   const applyGroupDocs = useCallback((docs, remoteUsers, remoteProfile) => {
     const list = (Array.isArray(docs) ? docs : [])
       .map(normalizeGroupDoc)
+<<<<<<< HEAD
       .filter(Boolean)
       .filter((doc) => !isLegacyDemoGroupId(doc.group.id));
+=======
+      .filter(Boolean);
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
     const fingerprints = new Map();
     for (const doc of list) {
       fingerprints.set(doc.group.id, JSON.stringify(doc));
@@ -792,6 +817,7 @@ export function AppProvider({ children }) {
       })
       .then((result) => {
         if (!active || !result) return;
+<<<<<<< HEAD
         const account = result.groups?.profile ?? result.user;
         const normalized =
           normalizeRemoteState(result.state) ?? createEmptyState(account);
@@ -801,6 +827,10 @@ export function AppProvider({ children }) {
           currency: "PHP",
         };
         applyRemoteState(normalized);
+=======
+        const normalized = normalizeRemoteState(result.state);
+        if (normalized) applyRemoteState(normalized);
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
         applyGroupDocs(
           result.groups.groups,
           result.groups.users,
@@ -919,6 +949,7 @@ export function AppProvider({ children }) {
       if (readSyncDirty() || readGroupDirty()) throw new Error(DIRTY_MESSAGE);
       setToken(data.token);
       try {
+<<<<<<< HEAD
         const account =
           data.profile && typeof data.profile === "object"
             ? data.profile
@@ -929,6 +960,9 @@ export function AppProvider({ children }) {
           ...(account && typeof account === "object" ? account : {}),
           currency: "PHP",
         };
+=======
+        const normalized = normalizeRemoteState(data.state) ?? seedState();
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
         applyRemoteState(normalized);
         const groupsData = await api.getGroups();
         applyGroupDocs(
@@ -977,7 +1011,11 @@ export function AppProvider({ children }) {
 
   const logout = useCallback(() => {
     clearToken();
+<<<<<<< HEAD
     const fresh = createEmptyState();
+=======
+    const fresh = seedState();
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
     syncGenerationRef.current += 1;
     const payload = JSON.stringify(privateSnapshot(fresh));
     remotePayloadRef.current = payload;
@@ -988,7 +1026,11 @@ export function AppProvider({ children }) {
     groupPushPromiseRef.current = null;
     clearSyncDirty();
     clearGroupDirty();
+<<<<<<< HEAD
     setUsers([profileToUser(fresh.profile)]);
+=======
+    setUsers(seedUsers);
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
     setGroups(fresh.groups);
     setExpenses(fresh.expenses);
     setSettlements(fresh.settlements);
@@ -1949,10 +1991,20 @@ export function AppProvider({ children }) {
     const isCloud = auth.mode === "cloud" && Boolean(getToken());
 
     syncGenerationRef.current += 1;
+<<<<<<< HEAD
+=======
+    if (auth.mode === "cloud") logout();
+>>>>>>> 5c4ae0f4e1353ce53162c2dd1aeff89c392325be
     const freshPayload = JSON.stringify(privateSnapshot(fresh));
     remotePayloadRef.current = freshPayload;
     previousPayloadRef.current = freshPayload;
+    groupFingerprintsRef.current = new Map();
+    groupsPulledRef.current = false;
+    groupSyncGenerationRef.current += 1;
+    groupPushPromiseRef.current = null;
+    setUsers(seedUsers);
     clearSyncDirty();
+    clearGroupDirty();
     try {
       window.localStorage.removeItem(STATE_KEY);
     } catch {
