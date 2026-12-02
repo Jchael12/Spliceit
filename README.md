@@ -25,9 +25,12 @@ same Wi-Fi. The app and API both bind `0.0.0.0`, so device access works.
 
 ## Deploy to Vercel
 
-`vercel.json` deploys the Vite build as a static app with client-side route
-rewrites. The phone opens the public HTTPS URL. No LAN setup, local server, or
-port access is needed.
+`vercel.json` deploys the Vite build with client-side route rewrites. The phone
+opens the public HTTPS URL. No LAN setup, local server, or port access needed.
+
+Cloud accounts, state sync, and demo payment intents use Supabase Free on
+Vercel. Follow [SUPABASE_SETUP.md](SUPABASE_SETUP.md) to create the project,
+run `supabase/schema.sql`, add three environment variables, and deploy.
 
 Push the repository to the connected Vercel project, or run:
 
@@ -35,11 +38,8 @@ Push the repository to the connected Vercel project, or run:
 npx vercel --prod
 ```
 
-The deployed app runs in device-only mode. Data stays in that browser's
-`localStorage`, and the PWA shell works over HTTPS. Cloud accounts, state sync,
-and payment intents need the local Node API or an external database-backed API.
-On Vercel, those `/api` requests return a clear `501` message from
-`api/[...path].js`.
+Device-only mode still works without an account. Data stays in that browser's
+`localStorage`.
 
 Run checks:
 
@@ -51,12 +51,13 @@ npm run preview
 
 Cloud accounts are optional. Choose "Continue on this device" to use local
 device-only mode. To sync across devices, create an account from Settings or
-`/login`. The API stores passwords as scrypt hashes and uses bearer tokens.
+`/login`. Local development uses the Node JSON API with scrypt password hashes.
+Vercel uses Supabase Auth and bearer tokens.
 
-Security note: this backend is a demo implementation with a local JSON file. In
-development the webhook secret is random on each start. Production requires
+Security note: both backends are demo implementations. Do not use real money.
+Use test passwords only. The Supabase service-role key must stay server-side.
+Vercel requires `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
 `PAYMENT_WEBHOOK_SECRET`. This is not a production payment or identity system.
-Do not use real passwords or real money with it.
 
 ## What it does
 

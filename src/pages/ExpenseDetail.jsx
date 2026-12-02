@@ -458,7 +458,7 @@ export default function ExpenseDetail() {
                                 <button
                                   type="button"
                                   onClick={() => startCommentEdit(item)}
-                                  className="paper-soft inline-flex items-center gap-1 text-[11px] font-bold underline decoration-dotted underline-offset-2"
+                                  className="paper-soft inline-flex min-h-11 items-center gap-1 px-1 text-[11px] font-bold underline decoration-dotted underline-offset-2"
                                 >
                                   <Pencil size={13} aria-hidden="true" />
                                   Edit
@@ -466,7 +466,7 @@ export default function ExpenseDetail() {
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteComment(item)}
-                                  className="paper-soft inline-flex items-center gap-1 text-[11px] font-bold underline decoration-dotted underline-offset-2"
+                                  className="paper-soft inline-flex min-h-11 items-center gap-1 px-1 text-[11px] font-bold underline decoration-dotted underline-offset-2"
                                 >
                                   <Trash2 size={13} aria-hidden="true" />
                                   Delete

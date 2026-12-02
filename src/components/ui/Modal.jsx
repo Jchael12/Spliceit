@@ -37,7 +37,7 @@ export default function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[rgba(20,24,48,0.38)] p-3 backdrop-blur-[2px] sm:items-center sm:p-6"
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[rgba(20,24,48,0.38)] px-3 pt-3 pb-[calc(0.75rem_+_env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:items-center sm:p-6"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose?.();
       }}
@@ -49,7 +49,7 @@ export default function Modal({
           aria-modal="true"
           aria-labelledby="modal-title"
           style={{ padding: "clamp(22px, 4vw, 34px)" }}
-          className="max-h-[calc(100dvh-32px)] overflow-y-auto"
+          className="max-h-[calc(100dvh_-_32px_-_env(safe-area-inset-bottom))] overflow-y-auto"
         >
           <div className="mb-4 flex items-start justify-between gap-4">
             <div>

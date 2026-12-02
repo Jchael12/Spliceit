@@ -28,7 +28,7 @@ export default function StatCard({ label, value, hint, icon, tone = "ink" }) {
         ) : null}
       </div>
       <p
-        className="paper-ink mt-2 text-[26px] leading-none sm:text-[30px]"
+        className="paper-ink mt-2 break-all text-[clamp(20px,5.5vw,26px)] leading-none sm:text-[30px]"
         style={{ fontFamily: "var(--plop-font-letter)", fontStyle: "italic" }}
       >
         {value}

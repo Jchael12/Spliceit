@@ -148,7 +148,7 @@ export default function AppLayout() {
       </aside>
 
       <div className="lg:pl-64 xl:pl-72">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b-[2.5px] border-chrome bg-[var(--app-chrome)] px-4 py-2.5 lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b-[2.5px] border-chrome bg-[var(--app-chrome)] px-4 pb-2.5 pt-[calc(0.625rem_+_env(safe-area-inset-top))] lg:hidden">
           <Logo compact />
           <div className="flex items-center gap-2">
             <NavLink
@@ -219,12 +219,12 @@ export default function AppLayout() {
         className="fixed inset-x-0 bottom-0 z-40 border-t-[2.5px] border-chrome bg-[var(--app-chrome)] px-2 pb-[env(safe-area-inset-bottom)] lg:hidden"
         aria-label="Mobile navigation"
       >
-        <div className="mx-auto flex max-w-md items-center justify-between gap-1 py-1.5">
+        <div className="mx-auto flex max-w-md items-center justify-between gap-0.5 py-1.5">
           {MOBILE_ITEMS.slice(0, 2).map((item) => (
             <MobileNavItem key={item.to} item={item} />
           ))}
 
-          <div className="-mt-5 px-1">
+          <div className="-mt-4 px-0.5">
             <IconButton
               icon={<Plus size={23} strokeWidth={2.8} />}
               label="Add expense"
@@ -255,7 +255,7 @@ function MobileNavItem({ item }) {
       end={item.end}
       className={({ isActive }) =>
         [
-          "flex min-w-[58px] flex-col items-center gap-0.5 rounded-[10px] px-2 py-1.5 text-[10px] font-bold no-underline",
+          "flex min-w-[52px] flex-col items-center gap-0.5 whitespace-nowrap rounded-[10px] px-1 py-1.5 text-[10px] font-bold leading-none no-underline",
           isActive
             ? "paper-ink bg-[var(--plop-mustard)]"
             : "chrome-soft chrome-hover",

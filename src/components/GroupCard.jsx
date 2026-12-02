@@ -49,7 +49,7 @@ export default function GroupCard({ group }) {
         </div>
 
         <h3
-          className="mt-4 text-[25px] leading-none paper-ink"
+          className="mt-4 break-words text-[25px] leading-none paper-ink"
           style={{ fontFamily: "var(--plop-font-letter)", fontStyle: "italic" }}
         >
           {group.name}

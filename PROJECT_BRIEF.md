@@ -24,8 +24,9 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 | Icons | Lucide React |
 | Build | Vite 8 |
 | Tests | Node built-in test runner |
-| Backend | Node built-ins only: `http`, `fs`, `crypto` |
-| Database | JSON file at `server/data/splitink.json` |
+| Backend | Local Node built-ins; Vercel function + Supabase REST/Auth |
+| Database | Local JSON file; Supabase Postgres in production |
+| Auth | Local scrypt hashes; Supabase Auth on Vercel |
 | Persistence | `localStorage` plus optional cloud sync |
 | Mobile shell | PWA manifest, icons, service worker |
 | Runtime | Node.js 20+; developed with v26.13.1 |
@@ -33,7 +34,7 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 Notes:
 
 - Project modal wrapper uses PlopUI `Sheet`; `@plop-ui/react` has no `Modal` export.
-- No external database, ORM, auth library, or payment SDK.
+- No ORM or payment SDK. Supabase JS is not required; the API uses REST with `fetch`.
 - API and Vite bind `0.0.0.0` for phone access over LAN.
 
 ## Specifications
@@ -92,10 +93,12 @@ AppContext (single client store)
         +--> src/lib/api.js
                 |
                 v
-        /api on server/index.js
-                |
-                +--> server/data/splitink.json
-                +--> tokens, users, states, intents
+        /api on server/index.js (local dev)
+                |        /api on api/[...path].js (Vercel)
+                |                |
+                v                v
+        server/data/splitink.json   Supabase Postgres + Auth
+                |                |
                 +--> signed payment webhook
 ```
 
@@ -196,9 +199,10 @@ The phone opens the public HTTPS URL. No LAN setup is needed.
 npx vercel --prod
 ```
 
-The Vercel build is device-only. `api/[...path].js` serves `/api/health` and
-returns `501` for auth, state, and payment endpoints. Cloud sync needs a
-database-backed API before Phase 8 if it must work on Vercel.
+Vercel uses Supabase Free for auth, state sync, and demo payment intents.
+`api/[...path].js` keeps the existing `/api` contract and uses a server-side
+service-role key. Setup steps live in `SUPABASE_SETUP.md`. Device-only mode stays
+available without an account.
 
 ### Checks
 
@@ -246,4 +250,5 @@ Known demo limits:
 - JSON file DB is single-process and demo-grade.
 - No password reset, email verification, rate limits, or account recovery.
 - Webhook secret is random per start in development.
-- Vercel static deployment has no cloud sync or payment API.
+- Vercel account state is per user; friends do not share groups yet.
+- Free Supabase projects pause after one week of inactivity.

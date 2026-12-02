@@ -733,7 +733,7 @@ export default function AddExpense() {
               <button
                 type="button"
                 onClick={selectEveryone}
-                className="paper-soft text-[12px] font-bold underline decoration-dotted underline-offset-2"
+                className="paper-soft inline-flex min-h-11 items-center px-1 text-[12px] font-bold underline decoration-dotted underline-offset-2"
               >
                 Include everyone
               </button>
@@ -757,6 +757,7 @@ export default function AddExpense() {
                       checked={included}
                       onCheckedChange={() => toggleParticipant(member.id)}
                       aria-label={`Include ${member.name} in the split`}
+                      className="min-h-11 py-1"
                     />
                     <Avatar name={member.name} size="sm" />
                     <span className="paper-ink min-w-0 flex-1 truncate text-[14px] font-bold">

@@ -216,10 +216,6 @@ textarea {
 }
 
 @media (max-width: 1023px) {
-  header {
-    padding-top: calc(0.625rem + env(safe-area-inset-top));
-  }
-
   nav button,
   nav a {
     -webkit-tap-highlight-color: transparent;

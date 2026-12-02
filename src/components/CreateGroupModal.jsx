@@ -48,6 +48,9 @@ export default function CreateGroupModal({ open, onClose, group }) {
   const [error, setError] = useState("");
 
   const editing = Boolean(group);
+  const shouldFocusName =
+    typeof window !== "undefined" &&
+    Boolean(window.matchMedia?.("(pointer: fine)").matches);
 
   useEffect(() => {
     if (!open) return;
@@ -145,7 +148,7 @@ export default function CreateGroupModal({ open, onClose, group }) {
           error={error || undefined}
           maxLength={40}
           required
-          autoFocus
+          autoFocus={shouldFocusName}
         />
 
         <div className="grid gap-4 sm:grid-cols-2">

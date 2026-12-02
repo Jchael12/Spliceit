@@ -387,13 +387,17 @@ export default function HelpGuide({ open, onClose }) {
               onClick={() => setStep(index)}
               aria-label={`Go to step ${index + 1}: ${item.title}`}
               aria-current={index === step ? "step" : undefined}
-              className={[
-                "h-2.5 rounded-full border-2 border-ink transition-all",
-                index === step
-                  ? "w-6 bg-[var(--plop-tomato)]"
-                  : "w-2.5 bg-[var(--plop-paper)] hover:bg-[var(--plop-mustard)]",
-              ].join(" ")}
-            />
+              className="grid h-11 min-w-11 place-items-center"
+            >
+              <span
+                className={[
+                  "h-2.5 rounded-full border-2 border-ink transition-all",
+                  index === step
+                    ? "w-6 bg-[var(--plop-tomato)]"
+                    : "w-2.5 bg-[var(--plop-paper)] hover:bg-[var(--plop-mustard)]",
+                ].join(" ")}
+              />
+            </button>
           ))}
         </div>
 
