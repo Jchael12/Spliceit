@@ -117,7 +117,7 @@ const markNotificationsReset = (userId) => {
       new Date().toISOString(),
     );
   } catch {
-    // Notifications still clear in memory when storage is unavailable.
+    // Activity-derived notifications still work without storage.
   }
 };
 
