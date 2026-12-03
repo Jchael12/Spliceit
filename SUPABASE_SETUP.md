@@ -35,6 +35,10 @@ If your tables already existed before shared groups, run the whole schema file a
 3. Turn **Confirm email** on or off. Registration code creates users pre-confirmed, so both work.
 4. Keep default password minimum at 6 characters or more.
 
+Accounts are required. The app sends unauthenticated users to `/login`, and new
+accounts start with empty state. Registration ignores any state sent by the
+client, so demo or old device data cannot attach to a new account.
+
 ## 4. Add Vercel environment variables
 
 In Vercel project **Settings > Environment Variables**, add:
@@ -67,7 +71,7 @@ Open the deployed URL on the phone. No LAN setup needed.
 
 1. Open `/login` on the deployed site.
 2. Register a test account.
-3. In Supabase, open **Table Editor > user_states**. One row should exist for the new user.
+3. In Supabase, open **Table Editor > user_states**. One row should exist for the new user. Its state should be empty: no groups, expenses, settlements, activity or notifications.
 4. Add an expense in the app. Wait a moment, then reload. Data should remain.
 5. Create a payment request from **Balances**. In **Table Editor > payment_intents**, status should be `pending`.
 6. Sign out, sign back in. Data should reload from Supabase.

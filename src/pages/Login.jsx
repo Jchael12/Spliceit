@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Cloud, LockKeyhole, Mail, UserRound } from "lucide-react";
+import { Cloud, LockKeyhole, UserRound } from "lucide-react";
 import {
   Button,
   Callout,
@@ -98,7 +98,7 @@ export default function Login() {
         </div>
 
         <p className="paper-soft mt-2 text-[13px] leading-snug">
-          Cloud sync keeps changes across devices. Device-only mode keeps changes here.
+          Sign in to keep your groups, bills and balances in your own account.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-5 grid min-w-0 gap-4">
@@ -190,21 +190,6 @@ export default function Login() {
             {mode === "signin" ? "Sign in" : "Create account"}
           </Button>
         </form>
-
-        <div className="mt-4 border-t-2 border-dashed border-[var(--plop-periwinkle)] pt-4">
-          <Button
-            type="button"
-            variant="plain"
-            iconLeft={<ArrowLeft size={18} />}
-            onClick={() => navigate("/")}
-          >
-            Continue on this device
-          </Button>
-          <p className="paper-soft mt-2 flex items-center gap-1.5 text-[12px] leading-snug">
-            <Mail size={14} className="shrink-0" aria-hidden="true" />
-            No account needed. Your data stays here.
-          </p>
-        </div>
       </Sheet>
     </div>
   );

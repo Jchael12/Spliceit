@@ -10,7 +10,6 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 
 - Phases 0–7 are implemented.
 - Phase 8 scope is not defined in the repository.
-- Working tree is uncommitted.
 - `npm test`: 17/17 passing.
 - `npm run build`: passing.
 - API, auth, state sync, signed webhook, and payment intent smoke tests passed.
@@ -27,7 +26,7 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 | Backend | Local Node built-ins; Vercel function + Supabase REST/Auth |
 | Database | Local JSON file; Supabase Postgres in production |
 | Auth | Local scrypt hashes; Supabase Auth on Vercel |
-| Persistence | `localStorage` plus optional cloud sync |
+| Persistence | `localStorage` cache plus Supabase cloud sync |
 | Mobile shell | PWA manifest, icons, service worker |
 | Runtime | Node.js 20+; developed with v26.13.1 |
 
@@ -51,7 +50,7 @@ Notes:
 - Insights: six-month window, monthly spend, category breakdown, top payers, aging debts.
 - Filters: expense search, category, payer, sort.
 - Undo: destructive deletes and member removal.
-- Accounts: optional cloud sign-in and registration; device-only mode stays local.
+- Accounts: required sign-in and registration. New accounts start empty. No device-only entry path.
 - Payments: demo payment requests for GCash, Maya, PayPal, bank transfer, and cash.
 - PWA: installable shell with offline app caching.
 
@@ -59,7 +58,7 @@ Notes:
 
 - Mobile-first layout with stacked controls and large tap targets.
 - `viewport-fit=cover`, safe-area padding, and 16 px inputs to avoid iOS zoom.
-- PHP-only formatting across UI, seed data, tests, and server validation.
+- PHP-only formatting across UI, tests, and server validation.
 - Local state capped at 4 MB.
 - Receipt photo capped at 300 KB each and 2 MB total.
 - Visible banner when device storage cannot save.
@@ -72,7 +71,7 @@ Notes:
 - Node.js and npm installed.
 - Phone and computer on same Wi-Fi for device testing.
 - `PAYMENT_WEBHOOK_SECRET` required when `NODE_ENV=production`.
-- Cloud accounts are optional. Payment demo works without a gateway account.
+- Supabase Free account required for deployed data. Payment demo works without a gateway account.
 - State schema changes require a new version key and migration path.
 
 Security warning:
@@ -127,7 +126,7 @@ AppContext (single client store)
   activity: [],
   notifications: [],
   paymentIntents: [],
-  profile: { id: "u1", currency: "PHP" }
+  profile: { id: "local-device", currency: "PHP" }
 }
 ```
 
@@ -145,7 +144,7 @@ Sync rules:
 - Cloud writes only after sign-in.
 - Dirty local edits block sign-in so remote state cannot overwrite them.
 - In-flight PUT results are generation-checked; stale responses cannot clear dirty state.
-- Reset demo signs out and restores seed data.
+- Reset account data clears private state. Shared groups stay because every member owns them.
 - Webhook status changes cannot overwrite local terminal paid or cancelled intents.
 
 ### API
@@ -153,7 +152,7 @@ Sync rules:
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check |
-| `POST` | `/api/auth/register` | Create account with state seed |
+| `POST` | `/api/auth/register` | Create empty account |
 | `POST` | `/api/auth/login` | Sign in |
 | `GET` | `/api/auth/me` | Current user |
 | `GET` | `/api/state` | Read cloud state |
@@ -200,8 +199,8 @@ npx vercel --prod
 
 Vercel uses Supabase Free for auth, state sync, and demo payment intents.
 `api/index.js` keeps the existing `/api` contract and uses a server-side
-service-role key. Setup steps live in `SUPABASE_SETUP.md`. Device-only mode stays
-available without an account.
+service-role key. Setup steps live in `SUPABASE_SETUP.md`. Sign-in is required;
+new accounts start empty.
 
 ### Checks
 
@@ -224,10 +223,10 @@ Webhook signature header: `x-payment-signature: sha256=<HMAC_SHA256(rawBody)>`.
 
 ### App usage
 
-- Start in device-only mode or create a cloud account from `/login`.
+- Create a cloud account or sign in from `/login`. Sign-in is required.
 - Create group, add members, add expense, then settle from Balances.
-- Open Account for Sync now, Sign in, or Sign out.
-- Settings has Reset demo, theme, surface, profile, and notification preferences.
+- Open Account for Sync now or Sign out.
+- Settings has Clear my data, theme, surface, profile, and notification preferences.
 - Removed members keep historical balances visible on Balances and can be restored.
 
 ## Before Phase 8

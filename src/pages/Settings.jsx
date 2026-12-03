@@ -22,7 +22,6 @@ import {
   TextField,
   toast,
 } from "@plop-ui/react";
-import { seedProfile } from "../data/mockData";
 import { useApp } from "../context/AppContext";
 import PageHeader from "../components/ui/PageHeader";
 
@@ -64,8 +63,7 @@ export default function Settings() {
     notifications,
     theme,
     setTheme,
-    resetDemo,
-    auth,
+    resetAccountData,
   } = useApp();
   const [form, setForm] = useState(() => formFromProfile(profile));
 
@@ -91,14 +89,17 @@ export default function Settings() {
     }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     const confirmed = window.confirm(
-      "Reset the demo data and restore all seed groups, expenses, settlements, activity, notifications and profile settings?",
+      "Clear your profile preferences and private records? Shared groups and their bills stay because every member owns them.",
     );
     if (!confirmed) return;
-    resetDemo();
-    setForm(formFromProfile(seedProfile));
-    toast.success("Demo data reset", { burst: true });
+    try {
+      await resetAccountData();
+      toast.success("Account data cleared", { burst: true });
+    } catch (error) {
+      toast.error(error.message || "Could not clear account data.");
+    }
   };
 
   const paidCount = expenses.filter(
@@ -147,7 +148,7 @@ export default function Settings() {
                   {form.email || "you@example.com"}
                 </p>
                 <Tag tone="periwinkle" tilt={-1} className="mt-1">
-                  {auth.mode === "cloud" ? "Cloud account" : "This device"}
+                  Cloud account
                 </Tag>
               </div>
             </div>
@@ -282,7 +283,8 @@ export default function Settings() {
               </Heading>
             </div>
             <p className="paper-soft mt-1 text-[13px]">
-              These are demo preferences. Nothing is emailed or pushed.
+              These preferences are saved to your account. Nothing is emailed
+              or pushed.
             </p>
 
             <div className="mt-4 grid gap-4">
@@ -348,11 +350,11 @@ export default function Settings() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>Plan</span>
-                <strong className="paper-ink">Free demo</strong>
+                <strong className="paper-ink">Free</strong>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>Member since</span>
-                <strong className="paper-ink">January 2026</strong>
+                <span>Storage</span>
+                <strong className="paper-ink">Supabase cloud</strong>
               </div>
             </div>
 
@@ -364,8 +366,8 @@ export default function Settings() {
               >
                 Save changes
               </Button>
-              <p className="paper-soft text-center text-[11px]">
-                No authentication is connected in this MVP.
+              <p className="paper-soft break-all text-center text-[11px]">
+                Signed in as {profile.email || "your account"}.
               </p>
             </div>
           </Sheet>
@@ -374,11 +376,12 @@ export default function Settings() {
             <div className="flex items-center gap-2">
               <RotateCcw size={20} aria-hidden="true" />
               <Heading level={3} scribble={false} writeOn={false}>
-                Demo data
+                Account data
               </Heading>
             </div>
             <p className="paper-soft mt-1 text-[13px]">
-              Start over with the original groups, bills and payments.
+              Clear your profile preferences and private records. Shared groups
+              and their bills stay because every member owns them.
             </p>
             <div className="mt-4">
               <Button
@@ -387,14 +390,14 @@ export default function Settings() {
                 iconLeft={<RotateCcw size={17} />}
                 onClick={handleReset}
               >
-                Reset demo
+                Clear my data
               </Button>
             </div>
           </Sheet>
 
-          <Callout title="Saved on this device" tone="info" buddy={false}>
-            Changes now stay on this device. Refreshing no longer resets them.
-            Reset demo restores the seed data.
+          <Callout title="Synced to your account" tone="info" buddy={false}>
+            Your groups, bills and payments are stored in your SplitInk cloud
+            account and follow you to any device you sign in on.
           </Callout>
 
           <div className="flex items-center justify-center gap-2 text-[12px] soft">

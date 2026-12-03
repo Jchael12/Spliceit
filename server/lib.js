@@ -37,7 +37,7 @@ export function createDefaultState() {
     activity: [],
     notifications: [],
     paymentIntents: [],
-    profile: { id: 'u1', currency: DEFAULT_CURRENCY },
+    profile: { id: 'local-device', currency: DEFAULT_CURRENCY },
   };
 }
 

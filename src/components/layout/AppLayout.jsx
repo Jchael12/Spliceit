@@ -205,7 +205,8 @@ export default function AppLayout() {
           >
             <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
             <span>
-              Cloud sync off. Changes stay on this device. Open account to retry.
+              Cloud sync paused. Your changes stay on this device until sync
+              resumes. Open account to retry.
             </span>
           </div>
         ) : null}

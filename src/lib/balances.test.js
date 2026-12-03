@@ -13,13 +13,38 @@ import {
 } from "./describe.js";
 import { currencySymbol, formatMoney } from "./format.js";
 import { getExpenseInsights } from "./insights.js";
-import {
-  seedActivity,
-  seedExpenses,
-  seedGroups,
-  seedNotifications,
-  seedSettlements,
-} from "../data/mockData.js";
+
+const testGroup = {
+  id: "test-group",
+  memberIds: ["a", "b", "c"],
+  formerMemberIds: [],
+};
+
+const testExpenses = [
+  {
+    id: "test-expense",
+    groupId: "test-group",
+    title: "Test bill",
+    amount: 90,
+    tax: 0,
+    tip: 0,
+    paidBy: "a",
+    splitType: "equal",
+    participants: [{ userId: "a" }, { userId: "b" }, { userId: "c" }],
+  },
+];
+
+const testSettlements = [
+  { id: "test-settlement", groupId: "test-group", from: "b", to: "a", amount: 30 },
+];
+
+const testActivity = [
+  { id: "test-activity", groupId: "test-group", expenseId: "test-expense" },
+];
+
+const testNotifications = [
+  { id: "test-notification", groupId: "test-group", expenseId: "test-expense" },
+];
 
 const sum = (rows) => Math.round(rows.reduce((total, row) => total + row.amount, 0) * 100);
 
@@ -119,24 +144,28 @@ test("split issues flag invalid input", () => {
 });
 
 test("settlements reduce balances and simplify debt", () => {
-  const group = seedGroups[0];
-  const balances = getGroupBalances(group, seedExpenses, seedSettlements);
+  const balances = getGroupBalances(
+    testGroup,
+    testExpenses,
+    testSettlements,
+  );
   const transfers = getSuggestedTransfers(balances);
   assert.equal(
     Object.values(balances).reduce((total, value) => total + value, 0),
     0,
   );
   assert.ok(transfers.every((transfer) => transfer.amount > 0));
+  assert.deepEqual(transfers, [{ from: "c", to: "a", amount: 30 }]);
 });
 
-test("seed data has no dangling references or invalid splits", () => {
-  const groupIds = new Set(seedGroups.map((group) => group.id));
-  const expenseIds = new Set(seedExpenses.map((expense) => expense.id));
-  for (const entry of [...seedActivity, ...seedNotifications]) {
+test("fixtures have no dangling references or invalid splits", () => {
+  const groupIds = new Set([testGroup.id]);
+  const expenseIds = new Set(testExpenses.map((expense) => expense.id));
+  for (const entry of [...testActivity, ...testNotifications]) {
     if (entry.groupId) assert.ok(groupIds.has(entry.groupId), entry.id);
     if (entry.expenseId) assert.ok(expenseIds.has(entry.expenseId), entry.id);
   }
-  for (const expense of seedExpenses) {
+  for (const expense of testExpenses) {
     assert.deepEqual(getSplitIssues(expense), [], expense.id);
   }
 });

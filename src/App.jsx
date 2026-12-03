@@ -1,11 +1,12 @@
 import { useEffect } from "react";
 import {
   BrowserRouter,
+  Navigate,
   Route,
   Routes,
   useLocation,
 } from "react-router-dom";
-import { PlopProvider } from "@plop-ui/react";
+import { Button, PlopProvider } from "@plop-ui/react";
 import { useApp } from "./context/AppContext";
 import AppLayout from "./components/layout/AppLayout";
 import Dashboard from "./pages/Dashboard";
@@ -29,8 +30,42 @@ function ScrollToTop() {
   return null;
 }
 
+function AccountLoading() {
+  return (
+    <div className="grid min-h-screen place-items-center bg-[var(--plop-bg)] px-4">
+      <div className="paper-soft text-center text-[14px] font-bold" role="status">
+        Checking your account…
+      </div>
+    </div>
+  );
+}
+
+function AccountProblem({ message, onRetry, onSignOut }) {
+  return (
+    <div className="grid min-h-screen place-items-center bg-[var(--plop-bg)] px-4">
+      <div className="w-full max-w-sm rounded-[14px] border-[2.5px] border-ink bg-[var(--plop-paper)] p-5 shadow-[4px_5px_0_var(--plop-shadow)]">
+        <h1 className="paper-ink m-0 text-[18px] font-bold">
+          Could not reach your account
+        </h1>
+        <p className="paper-soft mt-2 text-[13px] leading-snug">
+          {message || "Check your connection, then try again."}
+        </p>
+        <div className="mt-4 grid gap-2">
+          <Button type="button" variant="tomato" onClick={onRetry}>
+            Try again
+          </Button>
+          <Button type="button" variant="plain" onClick={onSignOut}>
+            Use another account
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
-  const { profile, theme } = useApp();
+  const { profile, theme, auth, retryAuth, logout } = useApp();
+  const signedIn = auth.mode === "cloud" && Boolean(auth.user);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -64,31 +99,48 @@ export default function App() {
         stickerShadow="soft"
         roundness={1}
       >
-        <BrowserRouter>
-          <ScrollToTop />
-          <Routes>
-            <Route path="login" element={<Login />} />
-            <Route element={<AppLayout />}>
-              <Route index element={<Dashboard />} />
-              <Route path="groups" element={<Groups />} />
-              <Route path="groups/:groupId" element={<GroupDetail />} />
+        {auth.status === "loading" && !signedIn ? (
+          <AccountLoading />
+        ) : auth.mode === "cloud" && auth.status === "error" && !signedIn ? (
+          <AccountProblem
+            message={auth.error}
+            onRetry={retryAuth}
+            onSignOut={logout}
+          />
+        ) : (
+          <BrowserRouter>
+            <ScrollToTop />
+            <Routes>
               <Route
-                path="groups/:groupId/expenses/new"
-                element={<AddExpense />}
+                path="login"
+                element={signedIn ? <Navigate to="/" replace /> : <Login />}
               />
-              <Route path="expenses/new" element={<AddExpense />} />
-              <Route path="expenses/:expenseId" element={<ExpenseDetail />} />
               <Route
-                path="expenses/:expenseId/edit"
-                element={<AddExpense />}
-              />
-              <Route path="balances" element={<Balances />} />
-              <Route path="notifications" element={<Notifications />} />
-              <Route path="settings" element={<Settings />} />
-              <Route path="*" element={<NotFound />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
+                element={
+                  signedIn ? <AppLayout /> : <Navigate to="/login" replace />
+                }
+              >
+                <Route index element={<Dashboard />} />
+                <Route path="groups" element={<Groups />} />
+                <Route path="groups/:groupId" element={<GroupDetail />} />
+                <Route
+                  path="groups/:groupId/expenses/new"
+                  element={<AddExpense />}
+                />
+                <Route path="expenses/new" element={<AddExpense />} />
+                <Route path="expenses/:expenseId" element={<ExpenseDetail />} />
+                <Route
+                  path="expenses/:expenseId/edit"
+                  element={<AddExpense />}
+                />
+                <Route path="balances" element={<Balances />} />
+                <Route path="notifications" element={<Notifications />} />
+                <Route path="settings" element={<Settings />} />
+                <Route path="*" element={<NotFound />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        )}
       </PlopProvider>
     </div>
   );

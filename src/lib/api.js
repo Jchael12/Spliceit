@@ -13,7 +13,7 @@ export function setToken(token) {
     if (token) window.localStorage.setItem(TOKEN_KEY, token);
     else window.localStorage.removeItem(TOKEN_KEY);
   } catch {
-    // Device-only mode still works when storage is unavailable.
+    // The session still works when token storage is unavailable.
   }
 }
 
@@ -21,7 +21,7 @@ export function clearToken() {
   try {
     window.localStorage.removeItem(TOKEN_KEY);
   } catch {
-    // Device-only mode still works when storage is unavailable.
+    // The session still works when token storage is unavailable.
   }
 }
 
@@ -53,7 +53,9 @@ export async function apiRequest(path, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(data?.error || `Request failed (${response.status})`);
+    const error = new Error(data?.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }

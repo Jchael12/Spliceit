@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   BODY_LIMIT_BYTES,
+  createDefaultState,
   forceStateCurrency,
   isObject,
   isValidEmail,
@@ -605,7 +606,7 @@ async function handleRegister(req, res) {
   }
 
   const profile = await ensureProfile(created);
-  const state = prepareState(body.state);
+  const state = createDefaultState();
   state.profile = {
     ...state.profile,
     id: profile.id,

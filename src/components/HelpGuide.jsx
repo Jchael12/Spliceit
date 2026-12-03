@@ -81,7 +81,7 @@ const STEPS = [
     bullets: [
       "Accept or decline group invites from Notifications.",
       "Mark items read as you clear the pile.",
-      "PHP is the only currency. Your changes stay on this device.",
+      "PHP is the only currency. Your data syncs to your account.",
     ],
   },
 ];

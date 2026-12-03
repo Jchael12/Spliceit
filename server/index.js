@@ -574,7 +574,7 @@ async function handleRegister(req, res) {
     createdAt: new Date().toISOString(),
   };
   const token = createToken();
-  const state = prepareState(body.state);
+  const state = createDefaultState();
   state.profile = {
     ...state.profile,
     id: user.id,

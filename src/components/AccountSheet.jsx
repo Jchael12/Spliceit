@@ -6,7 +6,6 @@ import {
   LogIn,
   LogOut,
   RefreshCw,
-  Smartphone,
 } from "lucide-react";
 import { Button, Callout, Tag, toast } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
@@ -83,7 +82,7 @@ export default function AccountSheet({ open, onClose }) {
       open={open}
       onClose={onClose}
       title="Account"
-      description="Keep your bills on this device, or sync them to your cloud account."
+      description="Your SplitInk account and cloud sync."
       size="sm"
     >
       {storageError ? (
@@ -125,13 +124,13 @@ export default function AccountSheet({ open, onClose }) {
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2">
-              <Smartphone size={18} strokeWidth={2.2} aria-hidden="true" />
+              <LogIn size={18} strokeWidth={2.2} aria-hidden="true" />
               <Tag tone="mustard" tilt={-1}>
-                Device only
+                Not signed in
               </Tag>
             </div>
             <p className="paper-soft mt-2 text-[13px] leading-snug">
-              Changes stay on this device.
+              Sign in to open your groups and bills.
             </p>
           </>
         )}

@@ -38,8 +38,9 @@ Push the repository to the connected Vercel project, or run:
 npx vercel --prod
 ```
 
-Device-only mode still works without an account. Data stays in that browser's
-`localStorage`.
+Every account starts empty: no demo groups, bills, settlements or
+notifications. Sign-in is required. The app does not offer a device-only path.
+Data lives in Supabase Free for the deployed app.
 
 Run checks:
 
@@ -49,10 +50,9 @@ npm run build
 npm run preview
 ```
 
-Cloud accounts are optional. Choose "Continue on this device" to use local
-device-only mode. To sync across devices, create an account from Settings or
-`/login`. Local development uses the Node JSON API with scrypt password hashes.
-Vercel uses Supabase Auth and bearer tokens.
+Create an account from `/login`, or sign in with an existing one. Local
+development uses the Node JSON API with scrypt password hashes. Vercel uses
+Supabase Auth and bearer tokens.
 
 Security note: both backends are demo implementations. Do not use real money.
 Use test passwords only. The Supabase secret key or service_role key must stay server-side.
@@ -74,7 +74,7 @@ Vercel requires `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
 - Expense search, filters and sorting inside each group
 - Undo for destructive deletes and member removal
 - Settings for profile, notification preferences, theme and paper surface
-- Optional cloud accounts with private state sync and shared group sync across devices
+- Required accounts with private state sync and shared group sync across devices
 - Payment requests for GCash, Maya, PayPal, bank transfer and cash
 - Installable PWA shell with offline app caching
 - Client-side CRUD for groups, expenses and settlements
@@ -90,17 +90,20 @@ The API also exposes `POST /api/payments/webhook` for provider callbacks. Set
 `PAYMENT_WEBHOOK_SECRET` before deployment and send the HMAC SHA256 signature in
 the `x-payment-signature` header.
 
-## Demo data and persistence
+## Accounts and persistence
 
-App state is versioned and saved locally under `splitink.state.v3`. Device-only
-changes stay on this device across refreshes. Cloud accounts keep private state
-(profile, notifications and payment intents) in `user_states`, while groups,
-expenses, settlements and activity sync as shared group documents. Cloud is the
-source of truth when the app opens or regains focus. Unsynced device edits block
-sign-in so a sign-in cannot overwrite them. Use Reset demo in Settings to
-discard device edits before signing in. Reset demo also signs out of cloud mode.
-Removing a member keeps their historical balances visible on Balances; they
-show as a former member and can be restored.
+Every new account starts with an empty workspace. Registration ignores any
+client-supplied state, so a new account cannot inherit demo or guest data.
+
+App state is versioned and cached locally under `splitink.state.v3`. Cloud
+accounts keep private state (profile, notifications and payment intents) in
+`user_states`, while groups, expenses, settlements and activity sync as shared
+group documents. Cloud is the source of truth when the app opens or regains
+focus. Unsynced device edits block sign-in so a sign-in cannot overwrite them.
+Use Clear my data in Settings to discard private device edits before signing in.
+Shared groups stay because every member owns them. Removing a member keeps their
+historical balances visible on Balances; they show as a former member and can be
+restored.
 
 Receipts are stored as data URLs. Each image is capped at 300 KB and total
 receipt storage is capped at 2 MB. A visible banner warns when device storage
@@ -122,7 +125,7 @@ cannot save changes.
 src/
   components/        shared UI, cards, modals, forms, account and insights
   context/           persisted app store, auth bridge and actions
-  data/              mock users, groups, expenses, activity and notifications
+  data/              empty-state helpers and profile mapping
   lib/               balance math, API client, descriptions and formatting
   pages/             routed screens
 public/              PWA manifest, icons and service worker
