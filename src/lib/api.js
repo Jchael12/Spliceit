@@ -72,6 +72,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  resendVerification: (input) =>
+    apiRequest("/auth/resend", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   me: () => apiRequest("/auth/me"),
   getGroups: () => apiRequest("/groups"),
   putGroups: (payload) =>

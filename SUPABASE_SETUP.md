@@ -32,8 +32,24 @@ If your tables already existed before shared groups, run the whole schema file a
 
 1. Open **Authentication > Providers**.
 2. Enable **Email**.
-3. Turn **Confirm email** on or off. Registration code creates users pre-confirmed, so both work.
-4. Keep default password minimum at 6 characters or more.
+3. Turn **Confirm email** **on**. New accounts stay locked until the emailed
+   link is opened. The API also checks `email_confirmed_at`, so a project with
+   confirmations off still cannot sign in before verification.
+4. Open **Authentication > URL Configuration**. Set **Site URL** to your app
+   URL, for example `https://spliceit-app.vercel.app`. Add these **Redirect
+   URLs**:
+   - `https://spliceit-app.vercel.app/login`
+   - `http://localhost:5173/login`
+5. Keep the password minimum at 6 characters or more.
+
+The confirmation link returns to `/login?verified=1`, so the sign-in page can
+show a success message. If the redirect URL is not allow-listed, Supabase sends
+the user to the Site URL instead; the email is still confirmed.
+
+**Email limits:** Supabase's built-in email service is rate-limited and meant
+for testing. With more than a couple of testers, configure a free custom SMTP
+provider (Resend, Brevo, or similar) in **Authentication > SMTP Settings**.
+Without it, confirmation and resend requests return `429`.
 
 Accounts are required. The app sends unauthenticated users to `/login`, and new
 accounts start with empty state. Registration ignores any state sent by the
@@ -48,6 +64,7 @@ In Vercel project **Settings > Environment Variables**, add:
 | `SUPABASE_URL` | Project URL from step 1 |
 | `SUPABASE_SERVICE_ROLE_KEY` | secret key or legacy service_role key from step 1 |
 | `PAYMENT_WEBHOOK_SECRET` | Long random string, 32+ characters |
+| `APP_URL` | Public app URL, no trailing slash, for example `https://spliceit-app.vercel.app` |
 
 Apply to **Production**, **Preview**, and **Development** if you use all three. Redeploy after adding them.
 
@@ -70,14 +87,19 @@ Open the deployed URL on the phone. No LAN setup needed.
 ## 6. Verify
 
 1. Open `/login` on the deployed site.
-2. Register a test account.
-3. In Supabase, open **Table Editor > user_states**. One row should exist for the new user. Its state should be empty: no groups, expenses, settlements, activity or notifications.
-4. Add an expense in the app. Wait a moment, then reload. Data should remain.
-5. Create a payment request from **Balances**. In **Table Editor > payment_intents**, status should be `pending`.
-6. Sign out, sign back in. Data should reload from Supabase.
-7. Open a group and copy its **Join code**. Register a second test account, open **Groups > Join group**, and enter the code. The same group, expenses and balances should appear for both accounts.
-8. Edit the display name in **Settings** on the second account. The first account should show the new name after the next refresh.
-9. In **Table Editor > groups**, one row should exist per shared group. `revision` should increase after an edit. In **group_members**, each active member should have `status = active`.
+2. Register a test account. The app should **not** sign in yet. It should say
+   to check the inbox.
+3. Open the confirmation email and click the link. It should return to
+   `/login?verified=1`.
+4. Sign in. In Supabase, open **Table Editor > user_states**. One row should
+   exist for the new user. Its state should be empty: no groups, expenses,
+   settlements, activity or notifications.
+5. Add an expense in the app. Wait a moment, then reload. Data should remain.
+6. Create a payment request from **Balances**. In **Table Editor > payment_intents**, status should be `pending`.
+7. Sign out, sign back in. Data should reload from Supabase.
+8. Open a group and copy its **Join code**. Register and verify a second test account, open **Groups > Join group**, and enter the code. The same group, expenses and balances should appear for both accounts.
+9. Edit the display name in **Settings** on the second account. The first account should show the new name after the next refresh.
+10. In **Table Editor > groups**, one row should exist per shared group. `revision` should increase after an edit. In **group_members**, each active member should have `status = active`.
 
 Check health:
 
@@ -101,7 +123,9 @@ Copy `.env.example` to `.env.local`, fill the values, then run:
 npx vercel dev
 ```
 
-`npm run dev` still uses the local JSON API on port `8787`. `vercel dev` uses the Supabase function.
+`npm run dev` still uses the local JSON API on port `8787`. It auto-confirms
+new accounts because it has no mailer. `vercel dev` uses the Supabase function
+and therefore requires the confirmation email flow.
 
 ## Webhook callbacks
 
@@ -123,7 +147,33 @@ Use the same `PAYMENT_WEBHOOK_SECRET` when signing. Demo only. No real payment p
 
 ## Security
 
-Keep the secret key or service_role key out of frontend code, git, screenshots, and chat. If leaked, rotate it in Supabase dashboard. Use the publishable or anon key only if you later add direct browser access with RLS policies. Add rate limits before public release. Use real passwords only for test accounts. Demo payments move no money.
+Keep the secret key or service_role key out of frontend code, git, screenshots, and chat. If leaked, rotate it in Supabase dashboard. The browser only calls the same-origin `/api`; the key stays on Vercel. Use the publishable or anon key only if you later add direct browser access with RLS policies. Add per-IP rate limits before public release. Use real passwords only for test accounts. Demo payments move no money.
+
+Current protections:
+
+- Every table has RLS enabled with no public policies. Only the server's
+  service-role key can read or write.
+- Session JWTs are verified with Supabase on every protected request.
+- Registration creates unconfirmed users and blocks login until the email is
+  verified, even if the Supabase **Confirm email** setting is off.
+- Upstream 5xx error text is not forwarded to clients.
+- Vercel sends `X-Frame-Options: DENY`, a frame-blocking CSP, HSTS, a strict
+  referrer policy, and disables camera, microphone, geolocation and payment
+  APIs.
+- `.env`, local JSON data, and `dist/` are git-ignored.
+
+Known limits:
+
+- The session token is stored in `localStorage`, which any XSS can read. A
+  strict script CSP is not enabled yet because the app uses one inline
+  theme-bootstrap script. Consider moving that script to a hashed file before
+  adding a full CSP.
+- Login, registration, resend, and join-by-code have no app-level rate limit.
+  Supabase limits password and email endpoints, but a custom rate limiter is
+  still needed before a public launch.
+- Group members can see each other's display name and sign-in email. Remove
+  email from the shared profile response if that is not acceptable for
+  join-by-code groups.
 
 ## Registration fails
 
@@ -151,6 +201,11 @@ Check these in order:
 3. **Email provider**: In **Authentication > Providers**, make sure **Email** is enabled.
 4. **Leftover user**: A failed registration can create the auth user before state write fails. Delete that user in **Authentication > Users**, or use a new test email.
 5. **Project URL**: `SUPABASE_URL` must be only `https://xxxx.supabase.co`, not the REST URL and not a path.
+6. **Confirmation email**: If registration says the email is delayed, wait a
+   minute and use **Resend verification email**. Supabase's built-in mailer is
+   rate-limited. Check **Authentication > Users** shows the account as waiting
+   for confirmation. To finish manually, open the user menu and confirm the
+   email, then sign in. For real testing, add custom SMTP.
 
 If it still fails, open browser DevTools > Network > click register > open the `register` request > **Response**. Also check Vercel **Deployments > latest > Runtime Logs**.
 

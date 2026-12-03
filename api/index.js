@@ -1,7 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   BODY_LIMIT_BYTES,
-  createDefaultState,
   forceStateCurrency,
   isObject,
   isValidEmail,
@@ -18,6 +17,9 @@ export const config = { api: { bodyParser: false } };
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";
+const APP_URL = String(
+  process.env.APP_URL || "https://spliceit-app.vercel.app",
+).replace(/\/+$/, "");
 const MAX_BODY_BYTES = Math.min(BODY_LIMIT_BYTES, 4 * 1024 * 1024);
 
 const CORS_HEADERS = {
@@ -132,6 +134,10 @@ async function supabaseFetch(path, options = {}) {
   }
 
   if (!response.ok) {
+    // Do not forward upstream 5xx text; it can expose database internals.
+    if (response.status >= 500) {
+      throw new HttpError(502, "Upstream service error");
+    }
     const message =
       isObject(data) &&
       (data.msg || data.message || data.error_description || data.error);
@@ -141,6 +147,45 @@ async function supabaseFetch(path, options = {}) {
     );
   }
   return data;
+}
+
+function isEmailNotConfirmed(error) {
+  return /email.*not.*confirmed|not.*confirmed.*email/i.test(
+    String(error?.message || ""),
+  );
+}
+
+function isDuplicateEmail(error) {
+  return /already.*registered|already.*exists|email.*already/i.test(
+    String(error?.message || ""),
+  );
+}
+
+/**
+ * Ask Supabase Auth to send the signup confirmation link. The link returns to
+ * /login?verified=1 after GoTrue marks the email confirmed.
+ */
+async function sendVerificationEmail(email) {
+  const redirectTo = `${APP_URL}/login?verified=1`;
+  try {
+    await supabaseFetch(
+      `/auth/v1/resend?redirect_to=${encode(redirectTo)}`,
+      {
+        method: "POST",
+        body: { type: "signup", email },
+      },
+    );
+    return { sent: true };
+  } catch (error) {
+    if (error.status === 429) return { sent: false, reason: "rate" };
+    if (error.status === 400 || error.status === 422) {
+      return { sent: false, reason: "invalid" };
+    }
+    throw new HttpError(
+      502,
+      "Could not send the verification email. Try again in a moment.",
+    );
+  }
 }
 
 function publicUser(user) {
@@ -592,53 +637,29 @@ async function handleRegister(req, res) {
   }
   if (!name) throw new HttpError(400, "Name is required");
 
-  let created;
   try {
-    created = await supabaseFetch("/auth/v1/admin/users", {
+    // Always create unconfirmed. The user cannot sign in until the emailed
+    // link is opened, even if the Supabase project has confirmations off.
+    await supabaseFetch("/auth/v1/admin/users", {
       method: "POST",
       body: {
         email,
         password: body.password,
-        email_confirm: true,
+        email_confirm: false,
         user_metadata: { name },
       },
     });
   } catch (error) {
-    if (
-      error.status === 422 ||
-      /already registered|already exists/i.test(error.message)
-    ) {
-      throw new HttpError(409, "Email already registered");
-    }
-    throw error;
+    if (!isDuplicateEmail(error)) throw error;
+    // Re-registering an unconfirmed address resends the link. GoTrue quietly
+    // ignores the request when the address is already confirmed.
   }
 
-  const profile = await ensureProfile(created);
-  const state = createDefaultState();
-  state.profile = {
-    ...state.profile,
-    id: profile.id,
-    name: profile.name,
-    email: profile.email,
-    currency: "PHP",
-  };
-  await writeState(created.id, state);
-
-  let session;
-  try {
-    session = await supabaseFetch("/auth/v1/token?grant_type=password", {
-      method: "POST",
-      body: { email, password: body.password },
-    });
-  } catch {
-    throw new HttpError(502, "Account created. Sign in to continue.");
-  }
-
+  const delivery = await sendVerificationEmail(email);
   send(res, 200, {
-    token: session.access_token,
-    user: publicUser(created),
-    profile,
-    state,
+    verificationRequired: true,
+    email,
+    emailSent: delivery.sent,
   });
 }
 
@@ -653,10 +674,28 @@ async function handleLogin(req, res) {
       body: { email, password: body.password },
     });
   } catch (error) {
+    if (isEmailNotConfirmed(error)) {
+      throw new HttpError(
+        403,
+        "Verify your email before signing in. Check your inbox.",
+      );
+    }
     if (error.status === 400 || error.status === 401) {
       throw new HttpError(401, "Invalid email or password");
     }
     throw error;
+  }
+
+  // Enforce the check here too, so a project with Supabase confirmations off
+  // still cannot sign in before the account is verified.
+  if (
+    !session.user?.email_confirmed_at &&
+    !session.user?.confirmed_at
+  ) {
+    throw new HttpError(
+      403,
+      "Verify your email before signing in. Check your inbox.",
+    );
   }
 
   const profile = await ensureProfile(session.user);
@@ -674,6 +713,24 @@ async function handleLogin(req, res) {
     profile,
     state,
   });
+}
+
+async function handleResendVerification(req, res) {
+  const body = await readJson(req);
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
+
+  const delivery = await sendVerificationEmail(email);
+  if (!delivery.sent) {
+    throw new HttpError(
+      delivery.reason === "rate" ? 429 : 502,
+      delivery.reason === "rate"
+        ? "Too many confirmation emails. Wait a minute, then try again."
+        : "Could not send the verification email. Try again in a moment.",
+    );
+  }
+  // Same response for known and unknown addresses, to avoid email enumeration.
+  send(res, 200, { ok: true });
 }
 
 async function handlePutState(req, res, user) {
@@ -1079,6 +1136,10 @@ export default async function handler(req, res) {
     }
     if (path === "auth/login" && method === "POST") {
       await handleLogin(req, res);
+      return;
+    }
+    if (path === "auth/resend" && method === "POST") {
+      await handleResendVerification(req, res);
       return;
     }
     if (path === "auth/me" && method === "GET") {

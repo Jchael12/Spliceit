@@ -152,8 +152,9 @@ Sync rules:
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/health` | Health check |
-| `POST` | `/api/auth/register` | Create empty account |
-| `POST` | `/api/auth/login` | Sign in |
+| `POST` | `/api/auth/register` | Create account and send email confirmation |
+| `POST` | `/api/auth/login` | Sign in after email confirmation |
+| `POST` | `/api/auth/resend` | Resend the confirmation email |
 | `GET` | `/api/auth/me` | Current user |
 | `GET` | `/api/state` | Read cloud state |
 | `PUT` | `/api/state` | Save cloud state |
@@ -243,10 +244,12 @@ Decide these items first:
 
 Known demo limits:
 
-- Shared groups use join codes and registered account emails; there is no per-account invite inbox or email delivery.
+- Shared groups use join codes and registered account emails; there is no per-account invite inbox.
 - Provider links open provider homepages, not real checkout sessions.
 - JSON file DB is single-process and demo-grade.
-- No password reset, email verification, rate limits, or account recovery.
+- Email verification uses Supabase Auth. The built-in mailer is rate-limited;
+  production or friend testing needs custom SMTP.
+- No password reset, app-level rate limits, or account recovery.
 - Webhook secret is random per start in development.
 - Vercel private state is per user; groups sync through shared group documents.
 - Free Supabase projects pause after one week of inactivity.

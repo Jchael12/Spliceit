@@ -30,7 +30,7 @@ opens the public HTTPS URL. No LAN setup, local server, or port access needed.
 
 Cloud accounts, state sync, and demo payment intents use Supabase Free on
 Vercel. Follow [SUPABASE_SETUP.md](SUPABASE_SETUP.md) to create the project,
-run `supabase/schema.sql`, add three environment variables, and deploy.
+run `supabase/schema.sql`, add the environment variables, and deploy.
 
 Push the repository to the connected Vercel project, or run:
 
@@ -40,7 +40,8 @@ npx vercel --prod
 
 Every account starts empty: no demo groups, bills, settlements or
 notifications. Sign-in is required. The app does not offer a device-only path.
-Data lives in Supabase Free for the deployed app.
+New accounts must confirm their email before signing in. Data lives in
+Supabase Free for the deployed app.
 
 Run checks:
 
@@ -56,8 +57,9 @@ Supabase Auth and bearer tokens.
 
 Security note: both backends are demo implementations. Do not use real money.
 Use test passwords only. The Supabase secret key or service_role key must stay server-side.
-Vercel requires `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
-`PAYMENT_WEBHOOK_SECRET`. This is not a production payment or identity system.
+Vercel requires `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
+`PAYMENT_WEBHOOK_SECRET`, and `APP_URL`. This is not a production payment or
+identity system.
 
 ## What it does
 

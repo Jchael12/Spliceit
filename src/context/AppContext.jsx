@@ -1063,9 +1063,15 @@ export function AppProvider({ children }) {
     async (email, password, name) => {
       if (readSyncDirty() || readGroupDirty()) throw new Error(DIRTY_MESSAGE);
       const data = await api.register({ email, password, name });
+      if (data?.verificationRequired) return data;
       return enterCloud(data);
     },
     [enterCloud],
+  );
+
+  const resendVerification = useCallback(
+    async (email) => api.resendVerification({ email }),
+    [],
   );
 
   const logout = useCallback(() => {
@@ -2265,6 +2271,7 @@ export function AppProvider({ children }) {
       auth,
       login,
       register,
+      resendVerification,
       logout,
       retryAuth,
       syncNow,
@@ -2310,6 +2317,7 @@ export function AppProvider({ children }) {
       profile,
       recordSettlement,
       register,
+      resendVerification,
       removeGroupMember,
       resetAccountData,
       restoreGroupMember,
