@@ -221,3 +221,16 @@ textarea {
     -webkit-tap-highlight-color: transparent;
   }
 }
+
+/* Leave room for the password reveal button. */
+.password-field .TextField_input {
+  padding-right: 3.5rem;
+}
+
+/* Lift toasts above the mobile navigation bar and its safe area. */
+@media (max-width: 1023px) {
+  .Toast_zone {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    z-index: 50;
+  }
+}

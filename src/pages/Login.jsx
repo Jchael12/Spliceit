@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Cloud, LockKeyhole, UserRound } from "lucide-react";
+import { Cloud, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
 import {
   Button,
   Callout,
@@ -33,6 +33,36 @@ function hasReturnedError(value) {
     value &&
     typeof value === "object" &&
     (value.ok === false || value.status === "error" || Boolean(value.error))
+  );
+}
+
+function PasswordField({ value, onChange, autoComplete, required }) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className="password-field relative">
+      <TextField
+        label="Password"
+        type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={onChange}
+        required={required}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((current) => !current)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-pressed={visible}
+        className="absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full border-2 border-transparent text-[var(--plop-ink-soft)] transition-colors hover:border-[var(--plop-ink)] hover:bg-[var(--plop-mustard)] hover:text-[var(--plop-ink-text)]"
+      >
+        {visible ? (
+          <EyeOff size={19} strokeWidth={2.2} aria-hidden="true" />
+        ) : (
+          <Eye size={19} strokeWidth={2.2} aria-hidden="true" />
+        )}
+      </button>
+    </div>
   );
 }
 
@@ -123,15 +153,13 @@ export default function Login() {
                   value={form.email}
                   onChange={(event) => update("email", event.target.value)}
                   maxLength={80}
-                  required
+                  required={mode === "signin"}
                 />
-                <TextField
-                  label="Password"
-                  type="password"
+                <PasswordField
                   autoComplete="current-password"
                   value={form.password}
                   onChange={(event) => update("password", event.target.value)}
-                  required
+                  required={mode === "signin"}
                 />
               </div>
             </TabPanel>
@@ -144,7 +172,7 @@ export default function Login() {
                   value={form.name}
                   onChange={(event) => update("name", event.target.value)}
                   maxLength={40}
-                  required
+                  required={mode === "register"}
                 />
                 <TextField
                   label="Email"
@@ -153,15 +181,13 @@ export default function Login() {
                   value={form.email}
                   onChange={(event) => update("email", event.target.value)}
                   maxLength={80}
-                  required
+                  required={mode === "register"}
                 />
-                <TextField
-                  label="Password"
-                  type="password"
+                <PasswordField
                   autoComplete="new-password"
                   value={form.password}
                   onChange={(event) => update("password", event.target.value)}
-                  required
+                  required={mode === "register"}
                 />
               </div>
             </TabPanel>

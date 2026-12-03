@@ -81,14 +81,31 @@ export function getNotificationText(notification, ctx) {
   const amount = ctx.money(notification.amount ?? 0);
   const from = nameOf(ctx.users, notification.from);
   const to = nameOf(ctx.users, notification.to);
+  const target = nameOf(ctx.users, notification.targetUserId);
 
   switch (notification.type) {
     case "invite":
       return `${actor} invited you to ${group}`;
     case "group":
+      if (notification.verb === "created") {
+        return `${actor} created ${group}`;
+      }
       return `${actor} added you to ${group}`;
     case "member":
-      return `${actor} updated membership in ${group}`;
+      if (notification.verb === "joined") {
+        return `${actor} joined ${group}`;
+      }
+      if (notification.verb === "removed") {
+        return target === "Someone"
+          ? `${actor} removed a member from ${group}`
+          : `${actor} removed ${target} from ${group}`;
+      }
+      if (notification.targetUserId === ctx.currentUserId) {
+        return `${actor} added you to ${group}`;
+      }
+      return target === "Someone"
+        ? `${actor} added a member to ${group}`
+        : `${actor} added ${target} to ${group}`;
     case "expense":
       return `${actor} ${notification.verb ?? "added"} "${title}"`;
     case "comment":

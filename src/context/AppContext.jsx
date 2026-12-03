@@ -21,6 +21,7 @@ import {
   STATE_SIZE_LIMIT_BYTES,
   todayISO,
 } from "../lib/format";
+import { notificationForActivity } from "../lib/notifications";
 
 const AppContext = createContext(null);
 
@@ -29,6 +30,7 @@ const THEMES = new Set(["light", "dark", "system"]);
 const STATE_KEY = "splitink.state.v3";
 const DIRTY_KEY = "splitink.sync.dirty";
 const GROUP_DIRTY_KEY = "splitink.sync.groups.dirty";
+const NOTIFICATIONS_SINCE_KEY = "splitink.notifications.since.";
 const DIRTY_MESSAGE =
   "This device has unsynced changes. Open account and sync before switching devices.";
 const STATE_VERSION = 3;
@@ -95,6 +97,27 @@ const clearGroupDirty = () => {
     window.localStorage.removeItem(GROUP_DIRTY_KEY);
   } catch {
     // Memory state still works when storage is unavailable.
+  }
+};
+
+const readNotificationsSince = (userId) => {
+  if (!userId) return "";
+  try {
+    return window.localStorage.getItem(`${NOTIFICATIONS_SINCE_KEY}${userId}`) ?? "";
+  } catch {
+    return "";
+  }
+};
+
+const markNotificationsReset = (userId) => {
+  if (!userId) return;
+  try {
+    window.localStorage.setItem(
+      `${NOTIFICATIONS_SINCE_KEY}${userId}`,
+      new Date().toISOString(),
+    );
+  } catch {
+    // Notifications still clear in memory when storage is unavailable.
   }
 };
 
@@ -431,8 +454,13 @@ export function AppProvider({ children }) {
   );
 
   const isForCurrentUser = useCallback(
-    (notification) =>
-      !notification.targetUserId || notification.targetUserId === currentUserId,
+    (notification) => {
+      if (!notification) return false;
+      if (notification.forUserId) return notification.forUserId === currentUserId;
+      return (
+        !notification.targetUserId || notification.targetUserId === currentUserId
+      );
+    },
     [currentUserId],
   );
 
@@ -443,6 +471,47 @@ export function AppProvider({ children }) {
       ).length,
     [isForCurrentUser, notifications],
   );
+
+  /**
+   * Shared activity is the source of truth for other members' notifications.
+   * A first cloud boot sets the baseline so old activity is not replayed.
+   */
+  useEffect(() => {
+    if (!currentUserId || auth.mode !== "cloud") return;
+    if (!readNotificationsSince(currentUserId)) {
+      markNotificationsReset(currentUserId);
+    }
+  }, [auth.mode, currentUserId]);
+
+  /** Shared activity is the source of truth for other members' notifications. */
+  useEffect(() => {
+    if (!currentUserId) return;
+    const since = readNotificationsSince(currentUserId);
+    const additions = [];
+
+    for (const entry of activity) {
+      if (!entry || entry.userId === currentUserId) continue;
+      if (since && entry.date && entry.date <= since) continue;
+      const notification = notificationForActivity(entry);
+      if (!notification) continue;
+      additions.push({
+        ...notification,
+        date: notification.date ?? new Date().toISOString(),
+        forUserId: currentUserId,
+        read: false,
+      });
+    }
+
+    if (!additions.length) return;
+
+    setNotifications((previous) => {
+      const known = new Set(previous.map((notification) => notification.id));
+      const fresh = additions.filter(
+        (notification) => !known.has(notification.id),
+      );
+      return fresh.length ? [...fresh, ...previous] : previous;
+    });
+  }, [activity, currentUserId]);
 
   const money = useCallback(
     (value, options) => formatMoney(value, profile.currency, options),
@@ -1121,29 +1190,11 @@ export function AppProvider({ children }) {
     ]);
   }, []);
 
-  /** One structured notification per recipient. Current user never gets one. */
-  const notifyUsers = useCallback(
-    (userIds, notification) => {
-      const recipients = Array.from(new Set(userIds)).filter(
-        (userId) => userId && userId !== currentUserId,
-      );
-      if (!recipients.length) return;
-
-      const stamp = notification.date ?? new Date().toISOString();
-      setNotifications((previous) => [
-        ...recipients.map((userId) => ({
-          ...notification,
-          id: makeId("n"),
-          targetUserId: userId,
-          actorId: currentUserId,
-          date: stamp,
-          read: false,
-        })),
-        ...previous,
-      ]);
-    },
-    [currentUserId],
-  );
+  /**
+   * Shared activity is synced to every member, so other members' notifications
+   * are derived from it instead of being written into the actor's private state.
+   */
+  const notifyUsers = useCallback(() => {}, []);
 
   const notifyGroup = useCallback(
     (groupId, notification, excludeIds = []) => {
@@ -1982,6 +2033,7 @@ export function AppProvider({ children }) {
     const isCloud = auth.mode === "cloud" && Boolean(getToken());
 
     syncGenerationRef.current += 1;
+    markNotificationsReset(identity.id);
     const freshPayload = JSON.stringify(privateSnapshot(fresh));
     remotePayloadRef.current = freshPayload;
     previousPayloadRef.current = freshPayload;
@@ -2179,6 +2231,7 @@ export function AppProvider({ children }) {
       setTheme,
       groups,
       groupsForUser,
+      isForCurrentUser,
       joinGroupByCode,
       expenses,
       settlements,
@@ -2245,6 +2298,7 @@ export function AppProvider({ children }) {
       getUser,
       groups,
       groupsForUser,
+      isForCurrentUser,
       joinGroupByCode,
       login,
       logout,

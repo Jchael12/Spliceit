@@ -42,6 +42,7 @@ export default function Notifications() {
     users,
     expenses,
     currentUserId,
+    isForCurrentUser,
     money,
     unreadCount,
     markNotificationRead,
@@ -51,14 +52,10 @@ export default function Notifications() {
   const visible = useMemo(
     () =>
       notifications
-        .filter(
-          (notification) =>
-            !notification.targetUserId ||
-            notification.targetUserId === currentUserId,
-        )
+        .filter(isForCurrentUser)
         .slice()
         .sort((a, b) => new Date(b.date) - new Date(a.date)),
-    [currentUserId, notifications],
+    [isForCurrentUser, notifications],
   );
   const ctx = useMemo(
     () => ({ users, groups, expenses, currentUserId, money }),
