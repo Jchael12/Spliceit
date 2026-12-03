@@ -160,9 +160,17 @@ async function verifyToken(req) {
     typeof header === "string" ? /^Bearer\s+(.+)$/i.exec(header.trim()) : null;
   if (!match) throw new HttpError(401, "Unauthorized");
 
-  const user = await supabaseFetch("/auth/v1/user", {
-    authToken: match[1].trim(),
-  });
+  let user;
+  try {
+    user = await supabaseFetch("/auth/v1/user", {
+      authToken: match[1].trim(),
+    });
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) {
+      throw new HttpError(401, "Session expired");
+    }
+    throw error;
+  }
   if (!isObject(user) || !user.id) throw new HttpError(401, "Unauthorized");
   return user;
 }
