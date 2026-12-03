@@ -208,11 +208,12 @@ Check these in order:
 3. **Email provider**: In **Authentication > Providers**, make sure **Email** is enabled.
 4. **Leftover user**: A failed registration can create the auth user before state write fails. Delete that user in **Authentication > Users**, or use a new test email.
 5. **Project URL**: `SUPABASE_URL` must be only `https://xxxx.supabase.co`, not the REST URL and not a path.
-6. **Confirmation email**: If registration says the email is delayed, wait a
-   minute and use **Resend verification email**. Supabase's built-in mailer is
-   rate-limited. Check **Authentication > Users** shows the account as waiting
-   for confirmation. To finish manually, open the user menu and confirm the
-   email, then sign in. For real testing, add custom SMTP.
+6. **Confirmation email**: If registration says the email is delayed, wait
+   for the hourly limit to reset and use **Resend verification email**.
+   Supabase's built-in mailer allows only two messages per hour. Check
+   **Authentication > Users** shows the account as waiting for confirmation.
+   To finish manually, open the user menu and confirm the email, then sign in.
+   For real testing, add custom SMTP.
 
 If it still fails, open browser DevTools > Network > click register > open the `register` request > **Response**. Also check Vercel **Deployments > latest > Runtime Logs**.
 

@@ -124,7 +124,7 @@ export default function Login() {
         setNeedsVerification(true);
         setNotice(
           outcome.emailSent === false
-            ? "If this email is new, the confirmation message is delayed. Tap resend in a minute."
+            ? "If this email is new, the confirmation message is delayed. Wait, then tap resend."
             : `Check ${outcome.email || form.email} for a confirmation link, then sign in here. If you already have an account, sign in now.`,
         );
         toast.success("Check your email", { burst: true });

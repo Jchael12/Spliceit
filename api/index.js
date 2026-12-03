@@ -800,7 +800,7 @@ async function handleResendVerification(req, res) {
     throw new HttpError(
       delivery.reason === "rate" ? 429 : 502,
       delivery.reason === "rate"
-        ? "Too many confirmation emails. Wait a minute, then try again."
+        ? "Too many confirmation emails. Wait for the hourly limit to reset, then try again."
         : "Could not send the verification email. Try again in a moment.",
     );
   }
