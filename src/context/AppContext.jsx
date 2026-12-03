@@ -1986,7 +1986,6 @@ export function AppProvider({ children }) {
     remotePayloadRef.current = freshPayload;
     previousPayloadRef.current = freshPayload;
     clearSyncDirty();
-    clearGroupDirty();
     try {
       window.localStorage.removeItem(STATE_KEY);
     } catch {
