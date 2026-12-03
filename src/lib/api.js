@@ -55,6 +55,7 @@ export async function apiRequest(path, options = {}) {
   if (!response.ok) {
     const error = new Error(data?.error || `Request failed (${response.status})`);
     error.status = response.status;
+    if (data?.verificationRequired) error.verificationRequired = true;
     throw error;
   }
   return data;

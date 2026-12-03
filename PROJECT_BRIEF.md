@@ -76,7 +76,7 @@ Notes:
 
 Security warning:
 
-This backend is a demo implementation with a local JSON file and demo auth. Do not use real passwords or real money. Production needs TLS, hardened auth, rate limits, a real database, and a real payment provider.
+This backend is a demo implementation with a local JSON file and demo auth. Do not use real passwords or real money. Production needs hardened auth, distributed rate limits, custom SMTP, a real database, and a real payment provider.
 
 ## Architecture
 

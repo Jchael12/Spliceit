@@ -136,7 +136,7 @@ export default function Login() {
       });
       navigate("/", { replace: true });
     } catch (error) {
-      if (error?.status === 403) setNeedsVerification(true);
+      if (error?.verificationRequired) setNeedsVerification(true);
       setSubmitError(readError(error));
     } finally {
       setBusy(false);

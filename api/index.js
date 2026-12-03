@@ -22,13 +22,81 @@ const APP_URL = String(
 ).replace(/\/+$/, "");
 const MAX_BODY_BYTES = Math.min(BODY_LIMIT_BYTES, 4 * 1024 * 1024);
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
+const CORS_BASE_HEADERS = {
   "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
   "Access-Control-Allow-Headers":
     "Content-Type,Authorization,x-payment-signature",
   "Access-Control-Max-Age": "86400",
 };
+
+const ALLOWED_ORIGINS = new Set(
+  [
+    APP_URL,
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    ...String(process.env.CORS_ORIGINS || "").split(","),
+  ]
+    .map((value) => value.trim().replace(/\/+$/, ""))
+    .filter(Boolean),
+);
+
+function isLocalNetworkOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    if (!["http:", "https:"].includes(url.protocol)) return false;
+    const host = url.hostname;
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      /^192\.168\./.test(host) ||
+      /^10\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function corsHeaders(req) {
+  const headers = { ...CORS_BASE_HEADERS };
+  const origin = String(req?.headers?.origin || "").replace(/\/+$/, "");
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalNetworkOrigin(origin))) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers.Vary = "Origin";
+  }
+  return headers;
+}
+
+function applyCors(req, res) {
+  for (const [key, value] of Object.entries(corsHeaders(req))) {
+    res.setHeader(key, value);
+  }
+}
+
+const RATE_BUCKETS = new Map();
+
+function throttle(req, key, limit, windowMs) {
+  const forwarded = String(req?.headers?.["x-forwarded-for"] || "");
+  const ip = forwarded.split(",")[0].trim() || "unknown";
+  const bucketKey = `${key}:${ip}`;
+  const now = Date.now();
+  let bucket = RATE_BUCKETS.get(bucketKey);
+
+  if (!bucket || now - bucket.start >= windowMs) {
+    bucket = { start: now, count: 0 };
+    RATE_BUCKETS.set(bucketKey, bucket);
+  }
+  if (RATE_BUCKETS.size > 2000) {
+    for (const [storedKey, stored] of RATE_BUCKETS) {
+      if (now - stored.start >= windowMs) RATE_BUCKETS.delete(storedKey);
+    }
+  }
+
+  bucket.count += 1;
+  if (bucket.count > limit) {
+    throw new HttpError(429, "Too many attempts. Wait a few minutes.");
+  }
+}
 
 const INTENT_KEYS = [
   "id",
@@ -56,9 +124,6 @@ function configured() {
 function send(res, status, payload) {
   const body = Buffer.from(JSON.stringify(payload));
   res.statusCode = status;
-  for (const [key, value] of Object.entries(CORS_HEADERS)) {
-    res.setHeader(key, value);
-  }
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Content-Length", body.length);
   res.end(body);
@@ -159,6 +224,15 @@ function isDuplicateEmail(error) {
   return /already.*registered|already.*exists|email.*already/i.test(
     String(error?.message || ""),
   );
+}
+
+function unverifiedLoginError() {
+  const error = new HttpError(
+    401,
+    "Invalid email or password. If you just registered, check your email for the confirmation link.",
+  );
+  error.verificationRequired = true;
+  return error;
 }
 
 /**
@@ -373,10 +447,16 @@ async function listProfilesForUser(user) {
   }
 
   const ids = Array.from(userIds);
+  // Shared profiles expose display names only. A sign-in email is private to
+  // its owner, so keep it only on the caller's own row.
   const rows = await supabaseFetch(
     `/rest/v1/profiles?id=in.(${ids.map(encode).join(",")})&select=id,name,email&order=name.asc`,
   );
-  return Array.isArray(rows) ? rows : [];
+  return Array.isArray(rows)
+    ? rows.map((row) =>
+        row.id === user.id ? row : { id: row.id, name: row.name },
+      )
+    : [];
 }
 
 async function getGroupRow(groupId) {
@@ -627,6 +707,7 @@ function mapWebhookStatus(value) {
 }
 
 async function handleRegister(req, res) {
+  throttle(req, "register", 10, 10 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
   const name = typeof body.name === "string" ? body.name.trim() : "";
@@ -664,6 +745,7 @@ async function handleRegister(req, res) {
 }
 
 async function handleLogin(req, res) {
+  throttle(req, "login", 15, 10 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
 
@@ -674,12 +756,7 @@ async function handleLogin(req, res) {
       body: { email, password: body.password },
     });
   } catch (error) {
-    if (isEmailNotConfirmed(error)) {
-      throw new HttpError(
-        403,
-        "Verify your email before signing in. Check your inbox.",
-      );
-    }
+    if (isEmailNotConfirmed(error)) throw unverifiedLoginError();
     if (error.status === 400 || error.status === 401) {
       throw new HttpError(401, "Invalid email or password");
     }
@@ -692,10 +769,7 @@ async function handleLogin(req, res) {
     !session.user?.email_confirmed_at &&
     !session.user?.confirmed_at
   ) {
-    throw new HttpError(
-      403,
-      "Verify your email before signing in. Check your inbox.",
-    );
+    throw unverifiedLoginError();
   }
 
   const profile = await ensureProfile(session.user);
@@ -716,6 +790,7 @@ async function handleLogin(req, res) {
 }
 
 async function handleResendVerification(req, res) {
+  throttle(req, "resend", 5, 10 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
@@ -978,6 +1053,7 @@ async function handlePutGroups(req, res, user) {
 }
 
 async function handleJoinGroup(req, res, user) {
+  throttle(req, "join", 10, 10 * 60 * 1000);
   await ensureProfile(user);
   const body = await readJson(req);
   const code = String(body.code || "").trim().toUpperCase();
@@ -1102,12 +1178,10 @@ function getSegments(req) {
 export default async function handler(req, res) {
   const path = getSegments(req).join("/");
   const method = req.method || "GET";
+  applyCors(req, res);
 
   if (req.method === "OPTIONS") {
     res.statusCode = 204;
-    for (const [key, value] of Object.entries(CORS_HEADERS)) {
-      res.setHeader(key, value);
-    }
     res.end();
     return;
   }
@@ -1229,6 +1303,7 @@ export default async function handler(req, res) {
     const payload = {
       error: status === 500 ? "Internal server error" : error.message,
     };
+    if (error.verificationRequired) payload.verificationRequired = true;
     if (path.startsWith("payments")) payload.demo = true;
     if (status === 500) console.error(error);
     send(res, status, payload);

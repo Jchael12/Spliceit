@@ -817,7 +817,6 @@ function ManageMembersModal({
   const options = candidates.map((user) => ({
     value: user.id,
     label: user.name,
-    hint: user.email,
     lead: { avatar: user.name },
   }));
 

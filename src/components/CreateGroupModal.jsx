@@ -79,7 +79,6 @@ export default function CreateGroupModal({ open, onClose, group }) {
     .map((user) => ({
       value: user.id,
       label: user.name,
-      hint: user.email,
       lead: { avatar: user.name },
     }));
 

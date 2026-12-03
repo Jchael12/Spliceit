@@ -20,7 +20,7 @@ This creates:
 
 - `user_states`: one versioned private snapshot per user.
 - `payment_intents`: demo payment requests.
-- `profiles`: public display name and sign-in email for each account.
+- `profiles`: display name and private sign-in email for each account. Group members receive display names only.
 - `groups`: one shared document per group with metadata, expenses, settlements and activity. It carries a revision number for conflict checks and a soft-delete timestamp.
 - `group_members`: who can open each shared group. Former members keep history but lose access.
 - RLS enabled on every table, with no public policies. The service-role key bypasses RLS.
@@ -65,6 +65,7 @@ In Vercel project **Settings > Environment Variables**, add:
 | `SUPABASE_SERVICE_ROLE_KEY` | secret key or legacy service_role key from step 1 |
 | `PAYMENT_WEBHOOK_SECRET` | Long random string, 32+ characters |
 | `APP_URL` | Public app URL, no trailing slash, for example `https://spliceit-app.vercel.app` |
+| `CORS_ORIGINS` | Optional comma-separated extra browser origins. The app URL, localhost and private LAN origins are allowed by default. |
 
 Apply to **Production**, **Preview**, and **Development** if you use all three. Redeploy after adding them.
 
@@ -147,7 +148,7 @@ Use the same `PAYMENT_WEBHOOK_SECRET` when signing. Demo only. No real payment p
 
 ## Security
 
-Keep the secret key or service_role key out of frontend code, git, screenshots, and chat. If leaked, rotate it in Supabase dashboard. The browser only calls the same-origin `/api`; the key stays on Vercel. Use the publishable or anon key only if you later add direct browser access with RLS policies. Add per-IP rate limits before public release. Use real passwords only for test accounts. Demo payments move no money.
+Keep the secret key or service_role key out of frontend code, git, screenshots, and chat. If leaked, rotate it in Supabase dashboard. The browser only calls the same-origin `/api`; the key stays on Vercel. Use the publishable or anon key only if you later add direct browser access with RLS policies. Use real passwords only for test accounts. Demo payments move no money.
 
 Current protections:
 
@@ -156,6 +157,13 @@ Current protections:
 - Session JWTs are verified with Supabase on every protected request.
 - Registration creates unconfirmed users and blocks login until the email is
   verified, even if the Supabase **Confirm email** setting is off.
+- Sign-in failures use the same message for wrong passwords and unverified
+  accounts, so the API does not confirm whether an email exists.
+- Group members receive display names only. Sign-in email stays private to its
+  owner.
+- API CORS is an allowlist: the app URL, localhost, and private LAN origins.
+  Add custom domains through `CORS_ORIGINS`.
+- Login, registration, resend, and join-by-code have a basic per-IP throttle.
 - Upstream 5xx error text is not forwarded to clients.
 - Vercel sends `X-Frame-Options: DENY`, a frame-blocking CSP, HSTS, a strict
   referrer policy, and disables camera, microphone, geolocation and payment
@@ -168,12 +176,11 @@ Known limits:
   strict script CSP is not enabled yet because the app uses one inline
   theme-bootstrap script. Consider moving that script to a hashed file before
   adding a full CSP.
-- Login, registration, resend, and join-by-code have no app-level rate limit.
-  Supabase limits password and email endpoints, but a custom rate limiter is
-  still needed before a public launch.
-- Group members can see each other's display name and sign-in email. Remove
-  email from the shared profile response if that is not acceptable for
-  join-by-code groups.
+- The throttle is in-memory per serverless instance. It slows casual abuse but
+  is not a shared limit. Before a public launch, use a distributed limiter such
+  as Upstash Redis, Cloudflare, or a Supabase-backed counter.
+- Supabase's built-in email sender allows only two messages per hour. Add
+  custom SMTP before testing with multiple people.
 
 ## Registration fails
 

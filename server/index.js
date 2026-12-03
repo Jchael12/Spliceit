@@ -42,12 +42,79 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(HERE, 'data');
 const DB_FILE = path.join(DATA_DIR, 'splitink.json');
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
+const CORS_BASE_HEADERS = {
   'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type,Authorization,x-payment-signature',
   'Access-Control-Max-Age': '86400',
 };
+
+const ALLOWED_ORIGINS = new Set(
+  [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    ...String(process.env.CORS_ORIGINS || '').split(','),
+  ]
+    .map((value) => value.trim().replace(/\/+$/, ''))
+    .filter(Boolean),
+);
+
+function isLocalNetworkOrigin(origin) {
+  try {
+    const url = new URL(origin);
+    if (!['http:', 'https:'].includes(url.protocol)) return false;
+    const host = url.hostname;
+    return (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      /^192\.168\./.test(host) ||
+      /^10\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function corsHeaders(req) {
+  const headers = { ...CORS_BASE_HEADERS };
+  const origin = String(req?.headers?.origin || '').replace(/\/+$/, '');
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalNetworkOrigin(origin))) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers.Vary = 'Origin';
+  }
+  return headers;
+}
+
+function applyCors(req, res) {
+  for (const [key, value] of Object.entries(corsHeaders(req))) {
+    res.setHeader(key, value);
+  }
+}
+
+const RATE_BUCKETS = new Map();
+
+function throttle(req, key, limit, windowMs) {
+  const forwarded = String(req?.headers?.['x-forwarded-for'] || '');
+  const ip = forwarded.split(',')[0].trim() || req?.socket?.remoteAddress || 'unknown';
+  const bucketKey = `${key}:${ip}`;
+  const now = Date.now();
+  let bucket = RATE_BUCKETS.get(bucketKey);
+
+  if (!bucket || now - bucket.start >= windowMs) {
+    bucket = { start: now, count: 0 };
+    RATE_BUCKETS.set(bucketKey, bucket);
+  }
+  if (RATE_BUCKETS.size > 2000) {
+    for (const [storedKey, stored] of RATE_BUCKETS) {
+      if (now - stored.start >= windowMs) RATE_BUCKETS.delete(storedKey);
+    }
+  }
+
+  bucket.count += 1;
+  if (bucket.count > limit) {
+    throw new HttpError(429, 'Too many attempts. Wait a few minutes.');
+  }
+}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -129,7 +196,6 @@ function commit(mutator) {
 function send(res, status, payload) {
   const body = Buffer.from(JSON.stringify(payload));
   res.writeHead(status, {
-    ...CORS_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': body.length,
   });
@@ -303,7 +369,11 @@ function profilesForUser(user) {
   }
   return db.users
     .filter((item) => ids.has(item.id))
-    .map((item) => toPublicUser(item));
+    .map((item) =>
+      item.id === user.id
+        ? toPublicUser(item)
+        : { id: item.id, name: item.name },
+    );
 }
 
 function groupPayload(user) {
@@ -420,6 +490,7 @@ async function handlePutGroups(req, res, user) {
 }
 
 async function handleJoinGroup(req, res, user) {
+  throttle(req, 'join', 10, 10 * 60 * 1000);
   const body = parseJson(await readBody(req));
   const code = String(body.code || '').trim().toUpperCase();
   if (!JOIN_CODE_RE.test(code)) throw new HttpError(400, 'Enter a valid join code');
@@ -551,6 +622,7 @@ async function handlePutProfile(req, res, user) {
 }
 
 async function handleRegister(req, res) {
+  throttle(req, 'register', 10, 10 * 60 * 1000);
   const body = parseJson(await readBody(req));
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, 'Invalid email');
@@ -599,6 +671,7 @@ async function handleRegister(req, res) {
 }
 
 async function handleLogin(req, res) {
+  throttle(req, 'login', 15, 10 * 60 * 1000);
   const body = parseJson(await readBody(req));
   const email = normalizeEmail(body.email);
   const user = db.users.find((item) => item.email === email);
@@ -732,9 +805,10 @@ async function requestHandler(req, res) {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
   const pathname = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
   const method = req.method || 'GET';
+  applyCors(req, res);
 
   if (method === 'OPTIONS') {
-    res.writeHead(204, CORS_HEADERS);
+    res.writeHead(204);
     res.end();
     return;
   }
