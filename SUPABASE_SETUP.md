@@ -40,7 +40,7 @@ If your tables already existed before shared groups, run the whole schema file a
    URLs**:
    - `https://spliceit-app.vercel.app/login`
    - `http://localhost:5173/login`
-5. Keep the password minimum at 6 characters or more.
+5. Set the password minimum to 8 characters. The API enforces 8 for new accounts.
 
 The confirmation link returns to `/login?verified=1`, so the sign-in page can
 show a success message. If the redirect URL is not allow-listed, Supabase sends
@@ -157,6 +157,7 @@ Current protections:
 - Session JWTs are verified with Supabase on every protected request.
 - Registration creates unconfirmed users and blocks login until the email is
   verified, even if the Supabase **Confirm email** setting is off.
+- New passwords require at least 8 characters.
 - Sign-in failures use the same message for wrong passwords and unverified
   accounts, so the API does not confirm whether an email exists.
 - Group members receive display names only. Sign-in email stays private to its

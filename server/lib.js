@@ -106,7 +106,7 @@ export function isValidEmail(value) {
 }
 
 export function isValidPassword(value) {
-  return typeof value === 'string' && value.length >= 6;
+  return typeof value === 'string' && value.length >= 8;
 }
 
 export function normalizeEmail(value) {
@@ -115,7 +115,7 @@ export function normalizeEmail(value) {
 
 export function createPasswordHash(password, salt) {
   if (!isValidPassword(password)) {
-    throw new Error('Password must have at least 6 characters');
+    throw new Error('Password must have at least 8 characters');
   }
   const useSalt = typeof salt === 'string' && salt ? salt : randomBytes(16).toString('hex');
   return {

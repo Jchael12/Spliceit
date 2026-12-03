@@ -78,9 +78,9 @@ function isLocalNetworkOrigin(origin) {
 function corsHeaders(req) {
   const headers = { ...CORS_BASE_HEADERS };
   const origin = String(req?.headers?.origin || '').replace(/\/+$/, '');
+  if (origin) headers.Vary = 'Origin';
   if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalNetworkOrigin(origin))) {
     headers['Access-Control-Allow-Origin'] = origin;
-    headers.Vary = 'Origin';
   }
   return headers;
 }
@@ -627,7 +627,7 @@ async function handleRegister(req, res) {
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, 'Invalid email');
   if (!isValidPassword(body.password)) {
-    throw new HttpError(400, 'Password must have at least 6 characters');
+    throw new HttpError(400, 'Password must have at least 8 characters');
   }
   if (typeof body.name !== 'string' || !body.name.trim()) {
     throw new HttpError(400, 'Name is required');

@@ -36,7 +36,7 @@ function hasReturnedError(value) {
   );
 }
 
-function PasswordField({ value, onChange, autoComplete, required }) {
+function PasswordField({ value, onChange, autoComplete, required, hint }) {
   const [visible, setVisible] = useState(false);
 
   return (
@@ -48,6 +48,7 @@ function PasswordField({ value, onChange, autoComplete, required }) {
         value={value}
         onChange={onChange}
         required={required}
+        hint={hint}
       />
       <button
         type="button"
@@ -240,6 +241,7 @@ export default function Login() {
                   value={form.password}
                   onChange={(event) => update("password", event.target.value)}
                   required={mode === "register"}
+                  hint="Use at least 8 characters."
                 />
               </div>
             </TabPanel>
