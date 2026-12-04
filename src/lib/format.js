@@ -196,6 +196,19 @@ export function safeReceiptUrl(value) {
   return SAFE_RECEIPT_DATA_URL.test(value) ? value : null;
 }
 
+/** Only normal web links may open from a payment request. */
+export function safeHttpUrl(value) {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export const SPLIT_LABELS = {
   equal: "Equally",
   exact: "Exact amounts",

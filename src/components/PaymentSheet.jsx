@@ -10,6 +10,7 @@ import {
 } from "@plop-ui/react";
 import Modal from "./ui/Modal";
 import { useApp } from "../context/AppContext";
+import { safeHttpUrl } from "../lib/format";
 
 const METHODS = [
   { value: "GCash", label: "GCash" },
@@ -52,6 +53,7 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
 
   const payer = getUser(transfer.from)?.name ?? "Payer";
   const receiver = getUser(transfer.to)?.name ?? "Receiver";
+  const checkoutUrl = safeHttpUrl(intent?.checkoutUrl);
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -123,11 +125,11 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
               </span>
             </div>
 
-            {intent.checkoutUrl ? (
+            {checkoutUrl ? (
               <a
-                href={intent.checkoutUrl}
+                href={checkoutUrl}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="paper-ink inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[12px] border-[2.5px] border-ink bg-[var(--plop-mint)] px-4 py-3 text-center text-[14px] font-bold shadow-[3px_4px_0_var(--plop-shadow)]"
               >
                 Open {method}
