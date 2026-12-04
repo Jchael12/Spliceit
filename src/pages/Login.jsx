@@ -140,11 +140,15 @@ export default function Login() {
         setNeedsVerification(true);
         setNotice(
           outcome.emailSent === false
-            ? outcome.emailProblem === "server"
-              ? "Account created, but the mail sender is not working. Fix the Supabase SMTP settings, then tap resend."
-              : outcome.emailProblem === "rate"
-                ? "Account created, but too many emails were sent recently. Wait an hour, then tap resend."
-                : "Account created, but the confirmation email could not be sent. Tap resend in a moment."
+            ? outcome.emailProblem === "auth"
+              ? "Account created, but the mail API key was rejected. Fix the server mail settings, then tap resend."
+              : outcome.emailProblem === "invalid"
+                ? "Account created, but the sender address was rejected. Fix the server mail settings, then tap resend."
+                : outcome.emailProblem === "server"
+                  ? "Account created, but the mail sender is not working. Fix the server mail settings, then tap resend."
+                  : outcome.emailProblem === "rate"
+                    ? "Account created, but too many emails were sent recently. Wait an hour, then tap resend."
+                    : "Account created, but the confirmation email could not be sent. Tap resend in a moment."
             : `Check ${outcome.email || form.email} for a confirmation link, then sign in here. If you already have an account, sign in now.`,
         );
         toast.success(

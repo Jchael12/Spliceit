@@ -47,9 +47,17 @@ show a success message. If the redirect URL is not allow-listed, Supabase sends
 the user to the Site URL instead; the email is still confirmed.
 
 **Email limits:** Supabase's built-in email service is rate-limited and meant
-for testing. With more than a couple of testers, configure a free custom SMTP
-provider (Resend, Brevo, or similar) in **Authentication > SMTP Settings**.
-Without it, confirmation and resend requests return `429`.
+for testing. With more than a couple of testers, configure a free mail sender.
+
+- **Option A: Supabase SMTP.** Set a provider in **Authentication > SMTP
+  Settings**. Brevo uses host `smtp-relay.brevo.com`, port `587`, the Brevo
+  SMTP login as username, the Brevo SMTP key as password, and a verified sender.
+- **Option B: Brevo HTTP API.** Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and
+  optionally `BREVO_SENDER_NAME` in Vercel. The API then creates the
+  confirmation link with Supabase and sends the mail through Brevo's HTTP API.
+  Supabase SMTP is not used. Use this when SMTP DNS or credentials fail.
+
+With neither option, confirmation and resend requests can return `429`.
 
 Accounts are required. The app sends unauthenticated users to `/login`, and new
 accounts start with empty state. Registration ignores any state sent by the
@@ -66,6 +74,9 @@ In Vercel project **Settings > Environment Variables**, add:
 | `PAYMENT_WEBHOOK_SECRET` | Long random string, 32+ characters |
 | `APP_URL` | Public app URL, no trailing slash, for example `https://spliceit-app.vercel.app` |
 | `CORS_ORIGINS` | Optional comma-separated extra browser origins. The app URL, localhost and private LAN origins are allowed by default. |
+| `BREVO_API_KEY` | Optional. Brevo **API key** (not SMTP key). Enables the Brevo HTTP mailer. |
+| `BREVO_SENDER_EMAIL` | Optional. A sender verified in Brevo. Required with `BREVO_API_KEY`. |
+| `BREVO_SENDER_NAME` | Optional sender name. Defaults to `SplitInk`. |
 
 Apply to **Production**, **Preview**, and **Development** if you use all three. Redeploy after adding them.
 

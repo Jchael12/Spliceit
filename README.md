@@ -59,8 +59,10 @@ Security note: both backends are demo implementations. Do not use real money.
 Use test passwords only. The Supabase secret key or service_role key must stay server-side.
 Vercel requires `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 `PAYMENT_WEBHOOK_SECRET`, and `APP_URL`. Add `CORS_ORIGINS` only when the app
-uses another public browser origin. This is not a production payment or
-identity system.
+uses another public browser origin. To send confirmation mail through Brevo
+instead of Supabase SMTP, add `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and
+optionally `BREVO_SENDER_NAME`. This is not a production payment or identity
+system.
 
 ## What it does
 

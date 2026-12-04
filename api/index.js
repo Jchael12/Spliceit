@@ -20,6 +20,9 @@ const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET || "";
 const APP_URL = String(
   process.env.APP_URL || "https://spliceit-app.vercel.app",
 ).replace(/\/+$/, "");
+const BREVO_API_KEY = process.env.BREVO_API_KEY || "";
+const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || "";
+const BREVO_SENDER_NAME = process.env.BREVO_SENDER_NAME || "SplitInk";
 const MAX_BODY_BYTES = Math.min(BODY_LIMIT_BYTES, 4 * 1024 * 1024);
 
 const CORS_BASE_HEADERS = {
@@ -235,11 +238,177 @@ function unverifiedLoginError() {
   return error;
 }
 
+function brevoConfigured() {
+  return Boolean(BREVO_API_KEY && BREVO_SENDER_EMAIL);
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 /**
- * Ask Supabase Auth to send the signup confirmation link. The link returns to
- * /login?verified=1 after GoTrue marks the email confirmed.
+ * Find the Auth user for an address. The admin list endpoint filters by a
+ * substring, so an exact match is checked before use.
  */
-async function sendVerificationEmail(email) {
+async function findAuthUser(email) {
+  const data = await supabaseFetch(
+    `/auth/v1/admin/users?filter=${encode(email)}&per_page=20`,
+  );
+  const users = Array.isArray(data?.users)
+    ? data.users
+    : Array.isArray(data)
+      ? data
+      : [];
+  const wanted = email.toLowerCase();
+  return (
+    users.find(
+      (user) => String(user?.email || "").toLowerCase() === wanted,
+    ) || null
+  );
+}
+
+/**
+ * Create a signup confirmation link without sending mail. GoTrue still owns
+ * the token and marks the address confirmed when the link is opened.
+ */
+async function createConfirmationLink(email) {
+  const redirectTo = `${APP_URL}/login?verified=1`;
+  const data = await supabaseFetch("/auth/v1/admin/generate_link", {
+    method: "POST",
+    body: { type: "signup", email, redirect_to: redirectTo },
+  });
+  const link = typeof data?.action_link === "string" ? data.action_link : "";
+  if (!link) throw new Error("Supabase did not return a confirmation link");
+  return link;
+}
+
+function confirmationEmail(email, link, name) {
+  const safeLink = escapeHtml(link);
+  const safeName = escapeHtml(name || "there");
+  const text = [
+    "Confirm your SplitInk email",
+    "",
+    `Hi ${name || "there"},`,
+    "",
+    `Open this link to verify ${email}:`,
+    link,
+    "",
+    "If you did not create an account, ignore this email.",
+  ].join("\n");
+  const html = [
+    '<div style="font-family:Arial,Helvetica,sans-serif;line-height:1.5;color:#1f2933;max-width:520px;margin:0 auto;padding:24px">',
+    "<h2 style=\"margin:0 0 16px\">Confirm your SplitInk email</h2>",
+    `<p>Hi ${safeName},</p>`,
+    `<p>Open the link below to verify <strong>${escapeHtml(email)}</strong>.</p>`,
+    `<p style="margin:24px 0"><a href="${safeLink}" style="background:#1f6f5c;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block">Confirm email</a></p>`,
+    `<p style="font-size:13px;color:#52606d">Or paste this link into your browser:<br><span style="word-break:break-all">${safeLink}</span></p>`,
+    '<p style="font-size:13px;color:#52606d">If you did not create an account, ignore this email.</p>',
+    "</div>",
+  ].join("");
+  return {
+    subject: "Confirm your SplitInk email",
+    text,
+    html,
+  };
+}
+
+async function sendBrevoEmail(email, link, name) {
+  const message = confirmationEmail(email, link, name);
+  try {
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": BREVO_API_KEY,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender: { name: BREVO_SENDER_NAME, email: BREVO_SENDER_EMAIL },
+        to: [{ email }],
+        subject: message.subject,
+        htmlContent: message.html,
+        textContent: message.text,
+      }),
+    });
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+
+    if (response.ok) return { sent: true };
+
+    const detail = isObject(data) && (data.message || data.error || data.code);
+    const safeDetail = typeof detail === "string" ? detail.slice(0, 180) : "";
+    console.error("sendBrevoEmail failed", {
+      status: response.status,
+      detail: safeDetail,
+    });
+
+    if (response.status === 429) return { sent: false, reason: "rate" };
+    if (response.status === 401 || response.status === 403) {
+      return { sent: false, reason: "auth", detail: safeDetail };
+    }
+    if (response.status === 400) {
+      return { sent: false, reason: "invalid", detail: safeDetail };
+    }
+    return {
+      sent: false,
+      reason: response.status >= 500 ? "server" : "unknown",
+      detail: safeDetail,
+    };
+  } catch (error) {
+    console.error("sendBrevoEmail failed", {
+      message: String(error?.message || "").slice(0, 180),
+    });
+    return { sent: false, reason: "server" };
+  }
+}
+
+/**
+ * Send the confirmation link through Brevo's HTTP API. This bypasses Supabase
+ * SMTP, so a broken SMTP hostname or DNS lookup no longer blocks signups.
+ */
+async function sendVerificationViaBrevo(email, user) {
+  try {
+    let target = user;
+    if (!target) {
+      target = await findAuthUser(email);
+      // Unknown or already confirmed: behave like Supabase resend and stay
+      // quiet, so the API does not reveal whether an address has an account.
+      if (!target) return { sent: true, skipped: true };
+      if (target.email_confirmed_at || target.confirmed_at) {
+        return { sent: true, skipped: true };
+      }
+    }
+
+    const link = await createConfirmationLink(email);
+    return await sendBrevoEmail(email, link, target?.user_metadata?.name);
+  } catch (error) {
+    console.error("sendVerificationViaBrevo failed", {
+      status: error?.status || null,
+      message: String(error?.message || "").slice(0, 180),
+    });
+    if (error?.status === 429) return { sent: false, reason: "rate" };
+    if (error?.status === 400 || error?.status === 422) {
+      return { sent: false, reason: "invalid" };
+    }
+    return { sent: false, reason: "server" };
+  }
+}
+
+/**
+ * Ask Supabase Auth to send the signup confirmation link. Used only when the
+ * Brevo HTTP API environment variables are not set.
+ */
+async function sendVerificationViaSupabase(email) {
   const redirectTo = `${APP_URL}/login?verified=1`;
   try {
     const response = await fetch(
@@ -270,7 +439,7 @@ async function sendVerificationEmail(email) {
       (data.msg || data.message || data.error_description || data.error);
     const safeDetail =
       typeof detail === "string" ? detail.slice(0, 180) : "";
-    console.error("sendVerificationEmail failed", {
+    console.error("sendVerificationViaSupabase failed", {
       status: response.status,
       detail: safeDetail,
     });
@@ -286,9 +455,14 @@ async function sendVerificationEmail(email) {
     }
     return { sent: false, reason: "unknown", detail: safeDetail };
   } catch (error) {
-    console.error("sendVerificationEmail failed", error);
+    console.error("sendVerificationViaSupabase failed", error);
     return { sent: false, reason: "error" };
   }
+}
+
+async function sendVerificationEmail(email, user = null) {
+  if (brevoConfigured()) return sendVerificationViaBrevo(email, user);
+  return sendVerificationViaSupabase(email);
 }
 
 function publicUser(user) {
@@ -747,10 +921,11 @@ async function handleRegister(req, res) {
   }
   if (!name) throw new HttpError(400, "Name is required");
 
+  let createdUser = null;
   try {
     // Always create unconfirmed. The user cannot sign in until the emailed
     // link is opened, even if the Supabase project has confirmations off.
-    await supabaseFetch("/auth/v1/admin/users", {
+    createdUser = await supabaseFetch("/auth/v1/admin/users", {
       method: "POST",
       body: {
         email,
@@ -765,7 +940,7 @@ async function handleRegister(req, res) {
     // ignores the request when the address is already confirmed.
   }
 
-  const delivery = await sendVerificationEmail(email);
+  const delivery = await sendVerificationEmail(email, createdUser);
   send(res, 200, {
     verificationRequired: true,
     email,
@@ -833,10 +1008,26 @@ async function handleResendVerification(req, res) {
         "Too many confirmation emails. Wait for the hourly limit to reset, then try again.",
       );
     }
+    if (delivery.reason === "auth") {
+      throw new HttpError(
+        502,
+        "The Brevo API key was rejected. Check the server mail settings.",
+      );
+    }
+    if (delivery.reason === "invalid") {
+      throw new HttpError(
+        502,
+        brevoConfigured()
+          ? "Brevo rejected the sender address. Check BREVO_SENDER_EMAIL."
+          : "Could not send the verification email. Try again in a moment.",
+      );
+    }
     if (delivery.reason === "server") {
       throw new HttpError(
         502,
-        "The mail sender is not working. Check the Supabase SMTP settings.",
+        brevoConfigured()
+          ? "The Brevo mail sender is not working. Check the server mail settings."
+          : "The mail sender is not working. Check the Supabase SMTP settings.",
       );
     }
     throw new HttpError(
