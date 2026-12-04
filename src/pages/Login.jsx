@@ -140,10 +140,17 @@ export default function Login() {
         setNeedsVerification(true);
         setNotice(
           outcome.emailSent === false
-            ? "If this email is new, the confirmation message is delayed. Wait, then tap resend."
+            ? outcome.emailProblem === "server"
+              ? "Account created, but the mail sender is not working. Fix the Supabase SMTP settings, then tap resend."
+              : outcome.emailProblem === "rate"
+                ? "Account created, but too many emails were sent recently. Wait an hour, then tap resend."
+                : "Account created, but the confirmation email could not be sent. Tap resend in a moment."
             : `Check ${outcome.email || form.email} for a confirmation link, then sign in here. If you already have an account, sign in now.`,
         );
-        toast.success("Check your email", { burst: true });
+        toast.success(
+          outcome.emailSent === false ? "Account created" : "Check your email",
+          { burst: true },
+        );
         return;
       }
 

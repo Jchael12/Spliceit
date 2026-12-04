@@ -242,23 +242,52 @@ function unverifiedLoginError() {
 async function sendVerificationEmail(email) {
   const redirectTo = `${APP_URL}/login?verified=1`;
   try {
-    await supabaseFetch(
-      `/auth/v1/resend?redirect_to=${encode(redirectTo)}`,
+    const response = await fetch(
+      `${SUPABASE_URL}/auth/v1/resend?redirect_to=${encode(redirectTo)}`,
       {
         method: "POST",
-        body: { type: "signup", email },
+        headers: {
+          apikey: SERVICE_KEY,
+          Authorization: `Bearer ${SERVICE_KEY}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ type: "signup", email }),
       },
     );
-    return { sent: true };
-  } catch (error) {
-    if (error.status === 429) return { sent: false, reason: "rate" };
-    if (error.status === 400 || error.status === 422) {
-      return { sent: false, reason: "invalid" };
+    const text = await response.text();
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
     }
-    throw new HttpError(
-      502,
-      "Could not send the verification email. Try again in a moment.",
-    );
+
+    if (response.ok) return { sent: true };
+
+    const detail =
+      isObject(data) &&
+      (data.msg || data.message || data.error_description || data.error);
+    const safeDetail =
+      typeof detail === "string" ? detail.slice(0, 180) : "";
+    console.error("sendVerificationEmail failed", {
+      status: response.status,
+      detail: safeDetail,
+    });
+
+    if (response.status === 429) return { sent: false, reason: "rate" };
+    if (response.status === 400 || response.status === 422) {
+      return { sent: false, reason: "invalid", detail: safeDetail };
+    }
+    if (response.status >= 500) {
+      // GoTrue reports a broken SMTP setup (bad host, rejected sender,
+      // wrong login) as a 500. Keep the raw text in the server log only.
+      return { sent: false, reason: "server", detail: safeDetail };
+    }
+    return { sent: false, reason: "unknown", detail: safeDetail };
+  } catch (error) {
+    console.error("sendVerificationEmail failed", error);
+    return { sent: false, reason: "error" };
   }
 }
 
@@ -741,6 +770,7 @@ async function handleRegister(req, res) {
     verificationRequired: true,
     email,
     emailSent: delivery.sent,
+    emailProblem: delivery.sent ? null : delivery.reason,
   });
 }
 
@@ -797,11 +827,21 @@ async function handleResendVerification(req, res) {
 
   const delivery = await sendVerificationEmail(email);
   if (!delivery.sent) {
+    if (delivery.reason === "rate") {
+      throw new HttpError(
+        429,
+        "Too many confirmation emails. Wait for the hourly limit to reset, then try again.",
+      );
+    }
+    if (delivery.reason === "server") {
+      throw new HttpError(
+        502,
+        "The mail sender is not working. Check the Supabase SMTP settings.",
+      );
+    }
     throw new HttpError(
-      delivery.reason === "rate" ? 429 : 502,
-      delivery.reason === "rate"
-        ? "Too many confirmation emails. Wait for the hourly limit to reset, then try again."
-        : "Could not send the verification email. Try again in a moment.",
+      502,
+      "Could not send the verification email. Try again in a moment.",
     );
   }
   // Same response for known and unknown addresses, to avoid email enumeration.
