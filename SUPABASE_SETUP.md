@@ -55,7 +55,9 @@ for testing. With more than a couple of testers, configure a free mail sender.
 - **Option B: Brevo HTTP API.** Set `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and
   optionally `BREVO_SENDER_NAME` in Vercel. The API then creates the
   confirmation link with Supabase and sends the mail through Brevo's HTTP API.
-  Supabase SMTP is not used. Use this when SMTP DNS or credentials fail.
+  Supabase SMTP is not used. Use this when SMTP DNS or credentials fail. Create
+  the key under **SMTP & API > API Keys**, then set **Transactional email** to
+  **All**; sending needs write access.
 
 With neither option, confirmation and resend requests can return `429`.
 
