@@ -36,13 +36,20 @@ function hasReturnedError(value) {
   );
 }
 
-function PasswordField({ value, onChange, autoComplete, required, hint }) {
+function PasswordField({
+  value,
+  onChange,
+  autoComplete,
+  required,
+  hint,
+  label = "Password",
+}) {
   const [visible, setVisible] = useState(false);
 
   return (
     <div className="password-field relative">
       <TextField
-        label="Password"
+        label={label}
         type={visible ? "text" : "password"}
         autoComplete={autoComplete}
         value={value}
@@ -71,14 +78,27 @@ function PasswordField({ value, onChange, autoComplete, required, hint }) {
 export default function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { auth, login, register, resendVerification } = useApp();
+  const {
+    auth,
+    login,
+    register,
+    resendVerification,
+    requestPasswordReset,
+    resetPassword,
+  } = useApp();
   const [mode, setMode] = useState("signin");
   const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [resetForm, setResetForm] = useState({ password: "", confirm: "" });
   const [submitError, setSubmitError] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [noticeTitle, setNoticeTitle] = useState("Email verification");
   const [needsVerification, setNeedsVerification] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
+  const [recoveryStep, setRecoveryStep] = useState(null);
+  const [recoveryToken, setRecoveryToken] = useState("");
+  const [recoveryAccessToken, setRecoveryAccessToken] = useState("");
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
 
   const cloudReady = auth?.mode === "cloud" && auth?.status === "ready";
 
@@ -87,10 +107,20 @@ export default function Login() {
   }, [cloudReady, navigate]);
 
   useEffect(() => {
-    // Supabase's implicit email link puts access and refresh tokens in the
-    // URL fragment. The app signs in with a password instead, so drop them
-    // before they can land in history, logs, or screenshots.
+    // Supabase's implicit email link puts tokens in the URL fragment. Keep a
+    // recovery token in memory long enough to set a new password, then drop
+    // every token before it can land in history, logs, or screenshots.
     const hash = window.location.hash.slice(1);
+    const hashParams = new URLSearchParams(hash);
+    const hashAccessToken = hashParams.get("access_token") || "";
+    const hashType = hashParams.get("type") || "";
+
+    if (hashAccessToken && hashType === "recovery") {
+      setRecoveryAccessToken(hashAccessToken);
+      setRecoveryStep("reset");
+      setNotice(null);
+      setSubmitError(null);
+    }
     if (
       /(^|&)access_token=/.test(hash) ||
       /(^|&)refresh_token=/.test(hash)
@@ -103,12 +133,32 @@ export default function Login() {
     }
 
     if (searchParams.get("verified") === "1") {
+      setNoticeTitle("Email verification");
       setNotice("Email verified. Sign in with your password.");
     }
+
+    if (searchParams.get("reset") === "1") {
+      const token = searchParams.get("token") || "";
+      if (token) {
+        setRecoveryToken(token);
+        setRecoveryStep("reset");
+      } else if (!hashAccessToken) {
+        setRecoveryStep("request");
+      }
+      setNotice(null);
+      setSubmitError(null);
+      // A recovery token is single-use and must not stay in browser history.
+      window.history.replaceState(null, "", "/login");
+    }
+
     const verificationError =
       searchParams.get("error_description") || searchParams.get("error");
     if (verificationError) {
-      setSubmitError(`Email verification failed: ${verificationError}`);
+      const resetError =
+        searchParams.get("reset") === "1" || hashType === "recovery";
+      setSubmitError(
+        `${resetError ? "Reset link failed" : "Email verification failed"}: ${verificationError}`,
+      );
     }
   }, [searchParams]);
 
@@ -139,6 +189,7 @@ export default function Login() {
       if (outcome?.verificationRequired) {
         setMode("signin");
         setNeedsVerification(true);
+        setNoticeTitle("Email verification");
         setNotice(
           outcome.emailSent === false
             ? outcome.emailProblem === "auth"
@@ -183,12 +234,86 @@ export default function Login() {
     try {
       await resendVerification(email);
       setNeedsVerification(true);
+      setNoticeTitle("Email verification");
       setNotice(`Confirmation email sent to ${email}. Check your inbox.`);
       toast.success("Confirmation email sent");
     } catch (error) {
       setSubmitError(readError(error));
     } finally {
       setResending(false);
+    }
+  };
+
+  const openPasswordReset = () => {
+    setRecoveryStep("request");
+    setRecoveryToken("");
+    setRecoveryAccessToken("");
+    setSubmitError(null);
+    setNotice(null);
+  };
+
+  const handleRequestReset = async (event) => {
+    event.preventDefault();
+    const email = form.email.trim();
+    if (!email) {
+      setSubmitError("Enter your email first.");
+      return;
+    }
+    setSubmitError(null);
+    setNotice(null);
+    setRecoveryBusy(true);
+    try {
+      await requestPasswordReset(email);
+      setNoticeTitle("Password reset");
+      setNotice(
+        `If ${email} has a SplitInk account, a reset link is on its way. Check the inbox and spam folder.`,
+      );
+      setRecoveryStep(null);
+      toast.success("Reset request sent");
+    } catch (error) {
+      setSubmitError(readError(error));
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const handleResetSubmit = async (event) => {
+    event.preventDefault();
+    const password = resetForm.password;
+    if (password.length < 8) {
+      setSubmitError("Use 8 to 128 characters.");
+      return;
+    }
+    if (password !== resetForm.confirm) {
+      setSubmitError("The two passwords do not match.");
+      return;
+    }
+    if (!recoveryToken && !recoveryAccessToken) {
+      setSubmitError("Reset link is invalid or expired. Request a new link.");
+      return;
+    }
+    setSubmitError(null);
+    setNotice(null);
+    setRecoveryBusy(true);
+    try {
+      await resetPassword({
+        token: recoveryToken || undefined,
+        accessToken: recoveryAccessToken || undefined,
+        password,
+      });
+      setRecoveryStep(null);
+      setRecoveryToken("");
+      setRecoveryAccessToken("");
+      setResetForm({ password: "", confirm: "" });
+      setForm((previous) => ({ ...previous, password: "" }));
+      setMode("signin");
+      setNoticeTitle("Password reset");
+      setNotice("Password updated. Sign in with the new password.");
+      toast.success("Password updated");
+    } catch (error) {
+      setSubmitError(readError(error));
+    } finally {
+      setRecoveryBusy(false);
     }
   };
 
@@ -206,121 +331,213 @@ export default function Login() {
         </div>
 
         <p className="paper-soft mt-2 text-[13px] leading-snug">
-          Sign in to keep your groups, bills and balances in your own account.
+          {recoveryStep === "reset"
+            ? "Choose a new password for your account."
+            : recoveryStep === "request"
+              ? "Enter your account email and we will send a reset link."
+              : "Sign in to keep your groups, bills and balances in your own account."}
         </p>
 
-        <form onSubmit={handleSubmit} className="mt-5 grid min-w-0 gap-4">
-          <Tabs
-            value={mode}
-            onValueChange={(value) => {
-              setMode(value);
-              setSubmitError(null);
-              setNotice(null);
-              setNeedsVerification(false);
-            }}
+        {notice ? (
+          <Callout
+            title={noticeTitle}
+            tone="success"
+            role="status"
+            buddy={false}
           >
-            <TabList label="Account options">
-              <Tab value="signin">Sign in</Tab>
-              <Tab value="register">Create account</Tab>
-            </TabList>
+            {notice}
+          </Callout>
+        ) : null}
 
-            <TabPanel value="signin">
-              <div className="grid gap-4">
-                <TextField
-                  label="Email"
-                  type="email"
-                  autoComplete="email"
-                  value={form.email}
-                  onChange={(event) => update("email", event.target.value)}
-                  maxLength={80}
-                  required={mode === "signin"}
-                />
-                <PasswordField
-                  autoComplete="current-password"
-                  value={form.password}
-                  onChange={(event) => update("password", event.target.value)}
-                  required={mode === "signin"}
-                />
-              </div>
-            </TabPanel>
+        {shownError ? (
+          <Callout
+            title={recoveryStep ? "Reset password" : "Could not sign in"}
+            tone="error"
+            role="alert"
+            buddy={false}
+          >
+            {shownError}
+          </Callout>
+        ) : null}
 
-            <TabPanel value="register">
-              <div className="grid gap-4">
-                <TextField
-                  label="Name"
-                  autoComplete="name"
-                  value={form.name}
-                  onChange={(event) => update("name", event.target.value)}
-                  maxLength={40}
-                  required={mode === "register"}
-                />
-                <TextField
-                  label="Email"
-                  type="email"
-                  autoComplete="email"
-                  value={form.email}
-                  onChange={(event) => update("email", event.target.value)}
-                  maxLength={80}
-                  required={mode === "register"}
-                />
+        {recoveryStep ? (
+          <form
+            onSubmit={
+              recoveryStep === "reset" ? handleResetSubmit : handleRequestReset
+            }
+            className="mt-5 grid min-w-0 gap-4"
+          >
+            {recoveryStep === "request" ? (
+              <TextField
+                label="Email"
+                type="email"
+                autoComplete="email"
+                value={form.email}
+                onChange={(event) => update("email", event.target.value)}
+                maxLength={254}
+                required
+              />
+            ) : (
+              <>
                 <PasswordField
+                  label="New password"
                   autoComplete="new-password"
-                  value={form.password}
-                  onChange={(event) => update("password", event.target.value)}
-                  required={mode === "register"}
+                  value={resetForm.password}
+                  onChange={(event) =>
+                    setResetForm((previous) => ({
+                      ...previous,
+                      password: event.target.value,
+                    }))
+                  }
+                  required
                   hint="Use 8 to 128 characters."
                 />
-              </div>
-            </TabPanel>
-          </Tabs>
+                <PasswordField
+                  label="Confirm new password"
+                  autoComplete="new-password"
+                  value={resetForm.confirm}
+                  onChange={(event) =>
+                    setResetForm((previous) => ({
+                      ...previous,
+                      confirm: event.target.value,
+                    }))
+                  }
+                  required
+                />
+              </>
+            )}
 
-          {notice ? (
-            <Callout
-              title="Email verification"
-              tone="success"
-              role="status"
-              buddy={false}
+            <Button
+              type="submit"
+              variant="tomato"
+              size="lg"
+              loading={recoveryBusy}
+              loadingLabel="Working"
+              iconLeft={<LockKeyhole size={18} />}
             >
-              {notice}
-            </Callout>
-          ) : null}
-
-          {shownError ? (
-            <Callout title="Could not sign in" tone="error" role="alert" buddy={false}>
-              {shownError}
-            </Callout>
-          ) : null}
-
-          {needsVerification ? (
+              {recoveryStep === "reset" ? "Set new password" : "Send reset link"}
+            </Button>
             <Button
               type="button"
-              variant="mustard"
+              variant="plain"
               size="sm"
-              loading={resending}
-              loadingLabel="Sending"
-              onClick={handleResend}
+              onClick={() => {
+                setRecoveryStep(null);
+                setRecoveryToken("");
+                setRecoveryAccessToken("");
+                setResetForm({ password: "", confirm: "" });
+                setSubmitError(null);
+                setNotice(null);
+              }}
             >
-              Resend verification email
+              Back to sign in
             </Button>
-          ) : null}
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="mt-5 grid min-w-0 gap-4">
+            <Tabs
+              value={mode}
+              onValueChange={(value) => {
+                setMode(value);
+                setSubmitError(null);
+                setNotice(null);
+                setNeedsVerification(false);
+              }}
+            >
+              <TabList label="Account options">
+                <Tab value="signin">Sign in</Tab>
+                <Tab value="register">Create account</Tab>
+              </TabList>
 
-          <Button
-            type="submit"
-            variant="tomato"
-            size="lg"
-            loading={busy}
-            loadingLabel="Working"
-            iconLeft={
-              mode === "signin" ? (
-                <LockKeyhole size={18} />
-              ) : (
-                <UserRound size={18} />
-              )
-            }
-          >
-            {mode === "signin" ? "Sign in" : "Create account"}
-          </Button>
-        </form>
+              <TabPanel value="signin">
+                <div className="grid gap-4">
+                  <TextField
+                    label="Email"
+                    type="email"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(event) => update("email", event.target.value)}
+                    maxLength={254}
+                    required={mode === "signin"}
+                  />
+                  <PasswordField
+                    autoComplete="current-password"
+                    value={form.password}
+                    onChange={(event) => update("password", event.target.value)}
+                    required={mode === "signin"}
+                  />
+                  <Button
+                    type="button"
+                    variant="plain"
+                    size="sm"
+                    onClick={openPasswordReset}
+                  >
+                    Forgot password?
+                  </Button>
+                </div>
+              </TabPanel>
+
+              <TabPanel value="register">
+                <div className="grid gap-4">
+                  <TextField
+                    label="Name"
+                    autoComplete="name"
+                    value={form.name}
+                    onChange={(event) => update("name", event.target.value)}
+                    maxLength={40}
+                    required={mode === "register"}
+                  />
+                  <TextField
+                    label="Email"
+                    type="email"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(event) => update("email", event.target.value)}
+                    maxLength={254}
+                    required={mode === "register"}
+                  />
+                  <PasswordField
+                    autoComplete="new-password"
+                    value={form.password}
+                    onChange={(event) => update("password", event.target.value)}
+                    required={mode === "register"}
+                    hint="Use 8 to 128 characters."
+                  />
+                </div>
+              </TabPanel>
+            </Tabs>
+
+            {needsVerification ? (
+              <Button
+                type="button"
+                variant="mustard"
+                size="sm"
+                loading={resending}
+                loadingLabel="Sending"
+                onClick={handleResend}
+              >
+                Resend verification email
+              </Button>
+            ) : null}
+
+            <Button
+              type="submit"
+              variant="tomato"
+              size="lg"
+              loading={busy}
+              loadingLabel="Working"
+              iconLeft={
+                mode === "signin" ? (
+                  <LockKeyhole size={18} />
+                ) : (
+                  <UserRound size={18} />
+                )
+              }
+            >
+              {mode === "signin" ? "Sign in" : "Create account"}
+            </Button>
+          </form>
+        )}
       </Sheet>
     </div>
   );

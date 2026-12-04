@@ -39,8 +39,10 @@ If your tables already existed before shared groups, run the whole schema file a
    URL, for example `https://spliceit-app.vercel.app`. Add these **Redirect
    URLs**:
    - `https://spliceit-app.vercel.app/login`
+   - `https://spliceit-app.vercel.app/login?reset=1`
    - `http://localhost:5173/login`
-5. Set the password minimum to 8 characters. The API enforces 8 for new accounts.
+5. Set the password minimum to 8 characters. The API enforces 8 to 128
+   characters for new and reset passwords.
 
 The confirmation link returns to `/login?verified=1`, so the sign-in page can
 show a success message. If the redirect URL is not allow-listed, Supabase sends
@@ -60,6 +62,11 @@ for testing. With more than a couple of testers, configure a free mail sender.
   **All**; sending needs write access.
 
 With neither option, confirmation and resend requests can return `429`.
+
+Password reset uses the same sender. With the Brevo HTTP API, the API builds a
+single-use recovery link and sends it through Brevo. Without Brevo, Supabase
+sends the recovery mail, so the Supabase **Reset password** email template must
+keep the `{{ .ConfirmationURL }}` link.
 
 Accounts are required. The app sends unauthenticated users to `/login`, and new
 accounts start with empty state. Registration ignores any state sent by the

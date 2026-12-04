@@ -289,6 +289,26 @@ async function createConfirmationLink(email) {
   return link;
 }
 
+/**
+ * Create a single-use recovery token without sending mail. The token is
+ * verified by the API when the new password is submitted, so the reset works
+ * even when the link opens in a different browser.
+ */
+async function createRecoveryLink(email) {
+  const data = await supabaseFetch("/auth/v1/admin/generate_link", {
+    method: "POST",
+    body: {
+      type: "recovery",
+      email,
+      redirect_to: `${APP_URL}/login?reset=1`,
+    },
+  });
+  const token =
+    typeof data?.hashed_token === "string" ? data.hashed_token : "";
+  if (!token) throw new Error("Supabase did not return a recovery token");
+  return `${APP_URL}/login?reset=1&token=${encodeURIComponent(token)}`;
+}
+
 function confirmationEmail(email, link, name) {
   const safeLink = escapeHtml(link);
   const safeName = escapeHtml(name || "there");
@@ -319,8 +339,38 @@ function confirmationEmail(email, link, name) {
   };
 }
 
-async function sendBrevoEmail(email, link, name) {
-  const message = confirmationEmail(email, link, name);
+function passwordResetEmail(email, link, name) {
+  const safeLink = escapeHtml(link);
+  const safeName = escapeHtml(name || "there");
+  const text = [
+    "Reset your SplitInk password",
+    "",
+    `Hi ${name || "there"},`,
+    "",
+    `Open this link to choose a new password for ${email}:`,
+    link,
+    "",
+    "The link expires soon and can be used once.",
+    "If you did not ask for a reset, ignore this email. Your password stays the same.",
+  ].join("\n");
+  const html = [
+    '<div style="font-family:Arial,Helvetica,sans-serif;line-height:1.5;color:#1f2933;max-width:520px;margin:0 auto;padding:24px">',
+    '<h2 style="margin:0 0 16px">Reset your SplitInk password</h2>',
+    `<p>Hi ${safeName},</p>`,
+    `<p>Open the link below to choose a new password for <strong>${escapeHtml(email)}</strong>.</p>`,
+    `<p style="margin:24px 0"><a href="${safeLink}" style="background:#1f6f5c;color:#ffffff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block">Choose a new password</a></p>`,
+    `<p style="font-size:13px;color:#52606d">Or paste this link into your browser:<br><span style="word-break:break-all">${safeLink}</span></p>`,
+    '<p style="font-size:13px;color:#52606d">The link expires soon and can be used once. If you did not ask for a reset, ignore this email. Your password stays the same.</p>',
+    "</div>",
+  ].join("");
+  return {
+    subject: "Reset your SplitInk password",
+    text,
+    html,
+  };
+}
+
+async function sendBrevoMessage(email, message) {
   try {
     const response = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
@@ -370,6 +420,38 @@ async function sendBrevoEmail(email, link, name) {
     console.error("sendBrevoEmail failed", {
       message: String(error?.message || "").slice(0, 180),
     });
+    return { sent: false, reason: "server" };
+  }
+}
+
+async function sendBrevoEmail(email, link, name) {
+  return sendBrevoMessage(email, confirmationEmail(email, link, name));
+}
+
+/**
+ * Send the recovery link through Brevo. Unknown or unconfirmed addresses are
+ * skipped quietly, so the endpoint never reveals whether an account exists.
+ */
+async function sendPasswordResetViaBrevo(email, user) {
+  try {
+    if (!user) return { sent: true, skipped: true };
+    if (!user.email_confirmed_at && !user.confirmed_at) {
+      return { sent: true, skipped: true };
+    }
+    const link = await createRecoveryLink(email);
+    return await sendBrevoMessage(
+      email,
+      passwordResetEmail(email, link, user?.user_metadata?.name),
+    );
+  } catch (error) {
+    console.error("sendPasswordResetViaBrevo failed", {
+      status: error?.status || null,
+      message: String(error?.message || "").slice(0, 180),
+    });
+    if (error?.status === 429) return { sent: false, reason: "rate" };
+    if (error?.status === 400 || error?.status === 422) {
+      return { sent: false, reason: "invalid" };
+    }
     return { sent: false, reason: "server" };
   }
 }
@@ -465,6 +547,44 @@ async function sendVerificationViaSupabase(email) {
 async function sendVerificationEmail(email, user = null) {
   if (brevoConfigured()) return sendVerificationViaBrevo(email, user);
   return sendVerificationViaSupabase(email);
+}
+
+/**
+ * Ask Supabase Auth to send its recovery email. Used only when Brevo is not
+ * configured. The template redirect must point back to /login?reset=1.
+ */
+async function sendPasswordResetViaSupabase(email) {
+  const redirectTo = `${APP_URL}/login?reset=1`;
+  try {
+    const response = await fetch(
+      `${SUPABASE_URL}/auth/v1/recover?redirect_to=${encode(redirectTo)}`,
+      {
+        method: "POST",
+        headers: {
+          apikey: SERVICE_KEY,
+          Authorization: `Bearer ${SERVICE_KEY}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ email }),
+      },
+    );
+    if (response.ok) return { sent: true };
+    const detail = response.status;
+    console.error("sendPasswordResetViaSupabase failed", { status: detail });
+    if (response.status === 429) return { sent: false, reason: "rate" };
+    return { sent: false, reason: "server" };
+  } catch (error) {
+    console.error("sendPasswordResetViaSupabase failed", {
+      message: String(error?.message || "").slice(0, 180),
+    });
+    return { sent: false, reason: "error" };
+  }
+}
+
+async function sendPasswordResetEmail(email, user = null) {
+  if (brevoConfigured()) return sendPasswordResetViaBrevo(email, user);
+  return sendPasswordResetViaSupabase(email);
 }
 
 function publicUser(user) {
@@ -1074,6 +1194,79 @@ async function handleResendVerification(req, res) {
   send(res, 200, { ok: true });
 }
 
+async function handlePasswordResetRequest(req, res) {
+  throttle(req, "password-reset", 5, 15 * 60 * 1000);
+  const body = await readJson(req);
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
+
+  // Always answer the same way. A missing account is not an error here, and
+  // a mail failure is logged instead of exposed to the browser.
+  try {
+    const user = await findAuthUser(email);
+    const delivery = await sendPasswordResetEmail(email, user);
+    if (!delivery.sent) {
+      console.error("password reset delivery failed", {
+        reason: delivery.reason || "unknown",
+      });
+    }
+  } catch (error) {
+    console.error("password reset request failed", {
+      status: error?.status || null,
+      message: String(error?.message || "").slice(0, 180),
+    });
+  }
+  send(res, 200, { ok: true });
+}
+
+async function handlePasswordResetConfirm(req, res) {
+  throttle(req, "password-reset-confirm", 10, 15 * 60 * 1000);
+  const body = await readJson(req);
+  if (!isValidPassword(body.password)) {
+    throw new HttpError(400, "Password must have 8 to 128 characters");
+  }
+
+  const recoveryToken =
+    typeof body.token === "string" ? body.token.trim() : "";
+  const accessToken =
+    typeof body.accessToken === "string" ? body.accessToken.trim() : "";
+  if (!accessToken && (recoveryToken.length < 20 || recoveryToken.length > 512)) {
+    throw new HttpError(400, "Reset link is invalid or expired");
+  }
+
+  let sessionToken = accessToken;
+  if (!sessionToken) {
+    try {
+      const verified = await supabaseFetch("/auth/v1/verify", {
+        method: "POST",
+        body: { type: "recovery", token_hash: recoveryToken },
+      });
+      sessionToken =
+        typeof verified?.access_token === "string" ? verified.access_token : "";
+    } catch (error) {
+      console.error("recovery token verify failed", {
+        status: error?.status || null,
+      });
+      throw new HttpError(400, "Reset link is invalid or expired");
+    }
+  }
+  if (!sessionToken) throw new HttpError(400, "Reset link is invalid or expired");
+
+  try {
+    await supabaseFetch("/auth/v1/user", {
+      method: "PUT",
+      authToken: sessionToken,
+      body: { password: body.password },
+    });
+  } catch (error) {
+    if ([400, 401, 403, 422].includes(error?.status)) {
+      throw new HttpError(400, "Reset link is invalid or expired");
+    }
+    throw error;
+  }
+  send(res, 200, { ok: true });
+}
+
 async function handlePutState(req, res, user) {
   const body = await readJson(req);
   const candidate =
@@ -1481,6 +1674,14 @@ export default async function handler(req, res) {
     }
     if (path === "auth/resend" && method === "POST") {
       await handleResendVerification(req, res);
+      return;
+    }
+    if (path === "auth/password-reset" && method === "POST") {
+      await handlePasswordResetRequest(req, res);
+      return;
+    }
+    if (path === "auth/password-reset/confirm" && method === "POST") {
+      await handlePasswordResetConfirm(req, res);
       return;
     }
     if (path === "auth/me" && method === "GET") {

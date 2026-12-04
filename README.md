@@ -113,6 +113,8 @@ page to finish loading, then check the menu again.
 - Undo for destructive deletes and member removal
 - Settings for profile, notification preferences, theme and paper surface
 - Required accounts with private state sync and shared group sync across devices
+- Email verification and single-use password reset links
+- Shared group and notification refresh every 10 seconds while the app is visible
 - Payment requests for GCash, Maya, PayPal, bank transfer and cash
 - Installable PWA shell with offline app caching
 - Client-side CRUD for groups, expenses and settlements

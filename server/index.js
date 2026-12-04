@@ -827,6 +827,16 @@ async function requestHandler(req, res) {
       await handleLogin(req, res);
       return;
     }
+    if (
+      (pathname === '/api/auth/password-reset' ||
+        pathname === '/api/auth/password-reset/confirm') &&
+      method === 'POST'
+    ) {
+      throw new HttpError(
+        501,
+        'Password reset needs the deployed cloud mail service. Use the Vercel app.',
+      );
+    }
 
     if (pathname === '/api/auth/me' && method === 'GET') {
       const user = requireAuth(req);

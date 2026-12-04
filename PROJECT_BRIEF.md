@@ -10,9 +10,13 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 
 - Phases 0–7 are implemented.
 - Phase 8 scope is not defined in the repository.
-- `npm test`: 17/17 passing.
+- Deployed on Vercel Free at `https://spliceit-app.vercel.app`.
+- Supabase Free provides Auth and Postgres. Brevo sends confirmation and password-reset mail.
+- Email verification, sign-in, and password reset are implemented.
+- `npm test`: 27/27 passing.
 - `npm run build`: passing.
 - API, auth, state sync, signed webhook, and payment intent smoke tests passed.
+- Security audit completed: receipt XSS blocked, strict CSP, no-store API responses, bounded inputs, throttled member lookup and faster shared sync.
 
 ## Stack
 
@@ -26,6 +30,7 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 | Backend | Local Node built-ins; Vercel function + Supabase REST/Auth |
 | Database | Local JSON file; Supabase Postgres in production |
 | Auth | Local scrypt hashes; Supabase Auth on Vercel |
+| Mail | Brevo HTTP API, with Supabase Auth mail as fallback |
 | Persistence | `localStorage` cache plus Supabase cloud sync |
 | Mobile shell | PWA manifest, icons, service worker |
 | Runtime | Node.js 20+; developed with v26.13.1 |
@@ -50,7 +55,8 @@ Notes:
 - Insights: six-month window, monthly spend, category breakdown, top payers, aging debts.
 - Filters: expense search, category, payer, sort.
 - Undo: destructive deletes and member removal.
-- Accounts: required sign-in and registration. New accounts start empty. No device-only entry path.
+- Accounts: required sign-in and registration. New accounts start empty and remain locked until the email link is opened.
+- Password reset: request a single-use link from the sign-in page, open it, and set a new password. Unknown addresses get the same generic response, so the form does not reveal registered emails.
 - Payments: demo payment requests for GCash, Maya, PayPal, bank transfer, and cash.
 - PWA: installable shell with offline app caching.
 
@@ -63,7 +69,9 @@ Notes:
 - Receipt photo capped at 300 KB each and 2 MB total.
 - Visible banner when device storage cannot save.
 - Cloud sync writes are debounced 600 ms.
+- Shared groups and notifications refresh every 10 seconds while the app is visible, plus on focus, tab return, and network recovery.
 - Payment intents refresh from server every 30 seconds.
+- Polling stops while the tab is hidden to save battery and free-tier quota.
 - No real money movement.
 
 ## Needs and constraints
@@ -155,6 +163,8 @@ Sync rules:
 | `POST` | `/api/auth/register` | Create account and send email confirmation |
 | `POST` | `/api/auth/login` | Sign in after email confirmation |
 | `POST` | `/api/auth/resend` | Resend the confirmation email |
+| `POST` | `/api/auth/password-reset` | Request a reset link |
+| `POST` | `/api/auth/password-reset/confirm` | Verify a recovery token and set a new password |
 | `GET` | `/api/auth/me` | Current user |
 | `GET` | `/api/state` | Read cloud state |
 | `PUT` | `/api/state` | Save cloud state |
@@ -162,6 +172,15 @@ Sync rules:
 | `POST` | `/api/payments/intents/:id/confirm` | Mark intent paid |
 | `GET` | `/api/payments/intents` | List intents |
 | `POST` | `/api/payments/webhook` | Signed provider callback |
+
+Auth flow:
+
+1. Register creates an unconfirmed Supabase Auth user and sends a confirmation link.
+2. Sign-in is rejected until `email_confirmed_at` is set.
+3. Password reset asks Supabase for a `recovery` link. With Brevo, the API sends its own link with the single-use `hashed_token`; otherwise Supabase sends the recovery mail.
+4. The reset link opens `/login?reset=1&token=...`. The page removes the token from the address bar immediately, then asks for a new password.
+5. The API verifies the recovery token with Supabase, updates the password with the short-lived user session, and returns a generic success response.
+6. Unknown or unconfirmed addresses receive the same request response and no mail, so email enumeration is limited.
 
 Payment flow:
 
@@ -225,6 +244,7 @@ Webhook signature header: `x-payment-signature: sha256=<HMAC_SHA256(rawBody)>`.
 ### App usage
 
 - Create a cloud account or sign in from `/login`. Sign-in is required.
+- Use **Forgot password?** on the sign-in page to request a reset link, then set a new password.
 - Create group, add members, add expense, then settle from Balances.
 - Open Account for Sync now or Sign out.
 - Settings has Clear my data, theme, surface, profile, and notification preferences.
@@ -247,9 +267,14 @@ Known demo limits:
 - Shared groups use join codes and registered account emails; there is no per-account invite inbox.
 - Provider links open provider homepages, not real checkout sessions.
 - JSON file DB is single-process and demo-grade.
-- Email verification uses Supabase Auth. The built-in mailer is rate-limited;
-  production or friend testing needs custom SMTP.
-- No password reset, app-level rate limits, or account recovery.
+- Email verification and password reset use Supabase Auth plus Brevo. The
+  Supabase built-in mailer is rate-limited; friend testing needs the Brevo path
+  or custom SMTP.
+- Rate limits are in memory per serverless instance. Strong protection needs
+  Redis or Vercel WAF.
+- Bearer tokens live in `localStorage`. Production hardening should move them
+  to HttpOnly cookies and add refresh-token rotation.
+- Password reset does not revoke other active sessions.
 - Webhook secret is random per start in development.
 - Vercel private state is per user; groups sync through shared group documents.
 - Free Supabase projects pause after one week of inactivity.

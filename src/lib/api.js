@@ -78,6 +78,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  requestPasswordReset: (input) =>
+    apiRequest("/auth/password-reset", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  resetPassword: (input) =>
+    apiRequest("/auth/password-reset/confirm", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   me: () => apiRequest("/auth/me"),
   getGroups: () => apiRequest("/groups"),
   putGroups: (payload) =>

@@ -324,6 +324,7 @@ export function AppProvider({ children }) {
   const groupFingerprintsRef = useRef(new Map());
   const groupsPulledRef = useRef(false);
   const groupPushPromiseRef = useRef(null);
+  const groupPullPromiseRef = useRef(null);
   const groupSyncGenerationRef = useRef(0);
   const latestGroupDocsRef = useRef({ groups, expenses, settlements, activity });
 
@@ -604,13 +605,22 @@ export function AppProvider({ children }) {
     if (
       !getToken() ||
       groupPushPromiseRef.current ||
+      groupPullPromiseRef.current ||
       readGroupDirty()
     ) {
       return null;
     }
-    const data = await api.getGroups();
-    applyGroupDocs(data.groups, data.users, data.profile);
-    return data;
+    const request = api.getGroups();
+    groupPullPromiseRef.current = request;
+    try {
+      const data = await request;
+      applyGroupDocs(data.groups, data.users, data.profile);
+      return data;
+    } finally {
+      if (groupPullPromiseRef.current === request) {
+        groupPullPromiseRef.current = null;
+      }
+    }
   }, [applyGroupDocs]);
 
   const pushGroups = useCallback(async () => {
@@ -956,7 +966,8 @@ export function AppProvider({ children }) {
     settlements,
   ]);
 
-  // Pull shared groups on focus and while the app stays open.
+  // Pull shared groups on focus and while the app is visible. A 10 second
+  // cadence keeps notifications close to real time without hammering Supabase.
   useEffect(() => {
     if (auth.mode !== "cloud" || auth.status !== "ready" || !getToken()) {
       return undefined;
@@ -965,18 +976,27 @@ export function AppProvider({ children }) {
 
     const refresh = () => {
       if (!active) return;
+      if (document.visibilityState === "hidden") return;
       pullGroups().catch(() => {
         // Shared refresh is optional; local state still works offline.
       });
     };
 
-    const timer = window.setInterval(refresh, 30000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+
+    const timer = window.setInterval(refresh, 10000);
     window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       active = false;
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [auth.mode, auth.status, pullGroups]);
 
@@ -1071,6 +1091,16 @@ export function AppProvider({ children }) {
 
   const resendVerification = useCallback(
     async (email) => api.resendVerification({ email }),
+    [],
+  );
+
+  const requestPasswordReset = useCallback(
+    async (email) => api.requestPasswordReset({ email }),
+    [],
+  );
+
+  const resetPassword = useCallback(
+    async (input) => api.resetPassword(input),
     [],
   );
 
@@ -2272,6 +2302,8 @@ export function AppProvider({ children }) {
       login,
       register,
       resendVerification,
+      requestPasswordReset,
+      resetPassword,
       logout,
       retryAuth,
       syncNow,
@@ -2317,6 +2349,8 @@ export function AppProvider({ children }) {
       profile,
       recordSettlement,
       register,
+      requestPasswordReset,
+      resetPassword,
       resendVerification,
       removeGroupMember,
       resetAccountData,
