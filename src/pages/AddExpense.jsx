@@ -35,6 +35,7 @@ import {
   RECEIPT_LIMIT_BYTES,
   RECEIPT_TOTAL_LIMIT_BYTES,
   round2,
+  safeReceiptUrl,
   SPLIT_LABELS,
   todayISO,
 } from "../lib/format";
@@ -141,6 +142,7 @@ export default function AddExpense() {
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [receipt, setReceipt] = useState(existing?.receipt ?? null);
   const [receiptError, setReceiptError] = useState("");
+  const receiptPreview = safeReceiptUrl(receipt?.dataUrl);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
 
@@ -680,10 +682,10 @@ export default function AddExpense() {
                     </Callout>
                   </div>
                 ) : null}
-                {receipt?.dataUrl ? (
+                {receiptPreview ? (
                   <div className="mt-3 flex flex-wrap items-center gap-3 rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)] p-2">
                     <img
-                      src={receipt.dataUrl}
+                      src={receiptPreview}
                       alt="Receipt preview"
                       className="h-20 w-20 rounded-[8px] border-2 border-[var(--plop-periwinkle)] object-cover"
                     />

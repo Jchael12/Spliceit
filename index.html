@@ -16,20 +16,8 @@
       name="description"
       content="SplitInk - a friendly, hand-drawn bill splitting app for groups."
     />
-    <title>Spliciet - Split bills, keep friends</title>
-    <script>
-      // Apply a saved theme before first paint so dark mode does not flash light.
-      (() => {
-        try {
-          const stored = localStorage.getItem("splitink.theme");
-          if (stored === "light" || stored === "dark") {
-            document.documentElement.dataset.plopTheme = stored;
-          }
-        } catch {
-          // Storage can be unavailable; the in-app preference still works.
-        }
-      })();
-    </script>
+    <title>SplitInk - Split bills, keep friends</title>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

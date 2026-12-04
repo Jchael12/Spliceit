@@ -5,6 +5,8 @@ import {
   createDefaultState,
   createPasswordHash,
   forceStateCurrency,
+  isValidEmail,
+  isValidPassword,
   setIntentStatus,
   upsertIntent,
   validateState,
@@ -81,4 +83,18 @@ test('setIntentStatus adds confirmation and cancellation timestamps', () => {
   assert.equal(cancelled.intent.status, 'cancelled');
   assert.equal(cancelled.intent.cancelledAt, now);
   assert.equal(setIntentStatus(list, 'missing', 'paid', now).intent, null);
+});
+
+test('isValidPassword rejects short and oversized values', () => {
+  assert.equal(isValidPassword('short'), false);
+  assert.equal(isValidPassword('eightchr'), true);
+  assert.equal(isValidPassword('a'.repeat(128)), true);
+  assert.equal(isValidPassword('a'.repeat(129)), false);
+  assert.equal(isValidPassword(null), false);
+});
+
+test('isValidEmail rejects malformed and oversized addresses', () => {
+  assert.equal(isValidEmail('friend@example.test'), true);
+  assert.equal(isValidEmail('friend@example'), false);
+  assert.equal(isValidEmail(`${'a'.repeat(250)}@example.test`), false);
 });

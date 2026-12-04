@@ -64,6 +64,39 @@ instead of Supabase SMTP, add `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, and
 optionally `BREVO_SENDER_NAME`. This is not a production payment or identity
 system.
 
+## Install on a phone
+
+The deployed app is a PWA (installable web app). Open the HTTPS URL in the
+phone browser, sign in, then install it. The home-screen icon opens SplitInk
+like a normal app, without browser tabs.
+
+### Android (Chrome, Edge, Samsung Internet)
+
+1. Open `https://spliceit-app.vercel.app` in Chrome.
+2. Sign in, then open the browser menu (three dots).
+3. Tap **Install app** or **Add to Home screen**.
+4. Confirm **Install**. The SplitInk icon appears in the app drawer.
+
+If the install item is missing, open the site once more over HTTPS, wait for the
+page to finish loading, then check the menu again.
+
+### iPhone and iPad (Safari)
+
+1. Open `https://spliceit-app.vercel.app` in Safari. Other iOS browsers cannot
+   add a home-screen web app.
+2. Sign in, then tap the **Share** button.
+3. Tap **Add to Home Screen**.
+4. Confirm **Add**. The SplitInk icon appears on the home screen.
+
+### Notes
+
+- Use the public HTTPS URL. A plain `http://192.168.x.x:5173` LAN URL works for
+  testing but is not a reliable install target.
+- Email confirmation links open in the browser. Sign in there first, then
+  install the app.
+- Cloud data syncs after sign-in. Local cached data stays on the device until
+  you sign out or use **Clear my data**.
+
 ## What it does
 
 - Dashboard with balances, group spend, unread notifications, activity and insights

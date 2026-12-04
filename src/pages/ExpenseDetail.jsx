@@ -36,6 +36,7 @@ import {
   formatLongDate,
   RECURRENCE_LABELS,
   relativeTime,
+  safeReceiptUrl,
   SPLIT_LABELS,
 } from "../lib/format";
 import PageHeader from "../components/ui/PageHeader";
@@ -101,6 +102,7 @@ export default function ExpenseDetail() {
     );
   }
 
+  const receiptUrl = safeReceiptUrl(expense.receipt?.dataUrl);
   const expenseTotal = getExpenseTotal(expense);
   const baseAmount = Number(expense.amount) || 0;
   const tax = Number(expense.tax) || 0;
@@ -511,18 +513,18 @@ export default function ExpenseDetail() {
         </div>
 
         <aside className="grid gap-5">
-          {expense.receipt?.dataUrl ? (
+          {receiptUrl ? (
             <Sheet tape="mint" className="sheet-compact">
               <Heading level={3} scribble={false} writeOn={false}>
                 Receipt
               </Heading>
               <img
-                src={expense.receipt.dataUrl}
+                src={receiptUrl}
                 alt={`Receipt for ${expense.title}`}
                 className="mt-4 w-full rounded-[10px] border-2 border-dashed border-[var(--plop-periwinkle)]"
               />
               <a
-                href={expense.receipt.dataUrl}
+                href={receiptUrl}
                 download={expense.receipt.name || "receipt"}
                 className="paper-ink mt-3 inline-flex items-center gap-1.5 text-[13px] font-bold underline decoration-dotted underline-offset-2"
               >

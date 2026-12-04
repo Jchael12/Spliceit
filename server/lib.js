@@ -102,11 +102,12 @@ export function prepareState(value) {
 
 export function isValidEmail(value) {
   if (typeof value !== 'string') return false;
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+  const email = value.trim();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 export function isValidPassword(value) {
-  return typeof value === 'string' && value.length >= 8;
+  return typeof value === 'string' && value.length >= 8 && value.length <= 128;
 }
 
 export function normalizeEmail(value) {
@@ -115,7 +116,7 @@ export function normalizeEmail(value) {
 
 export function createPasswordHash(password, salt) {
   if (!isValidPassword(password)) {
-    throw new Error('Password must have at least 8 characters');
+    throw new Error('Password must have 8 to 128 characters');
   }
   const useSalt = typeof salt === 'string' && salt ? salt : randomBytes(16).toString('hex');
   return {

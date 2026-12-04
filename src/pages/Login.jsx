@@ -49,6 +49,7 @@ function PasswordField({ value, onChange, autoComplete, required, hint }) {
         onChange={onChange}
         required={required}
         hint={hint}
+        maxLength={128}
       />
       <button
         type="button"
@@ -267,7 +268,7 @@ export default function Login() {
                   value={form.password}
                   onChange={(event) => update("password", event.target.value)}
                   required={mode === "register"}
-                  hint="Use at least 8 characters."
+                  hint="Use 8 to 128 characters."
                 />
               </div>
             </TabPanel>

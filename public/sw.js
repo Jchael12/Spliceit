@@ -1,7 +1,8 @@
-const CACHE = "splitink-shell-v4";
+const CACHE = "splitink-shell-v5";
 const SHELL = [
   "/",
   "/index.html",
+  "/theme-init.js",
   "/manifest.webmanifest",
   "/icon.svg",
   "/icon-192.png",

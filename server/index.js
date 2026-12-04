@@ -627,7 +627,7 @@ async function handleRegister(req, res) {
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, 'Invalid email');
   if (!isValidPassword(body.password)) {
-    throw new HttpError(400, 'Password must have at least 8 characters');
+    throw new HttpError(400, 'Password must have 8 to 128 characters');
   }
   if (typeof body.name !== 'string' || !body.name.trim()) {
     throw new HttpError(400, 'Name is required');

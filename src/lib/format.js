@@ -184,6 +184,18 @@ export const RECEIPT_LIMIT_BYTES = 300 * 1024;
 export const RECEIPT_TOTAL_LIMIT_BYTES = 2 * 1024 * 1024;
 export const STATE_SIZE_LIMIT_BYTES = 4 * 1024 * 1024;
 
+const SAFE_RECEIPT_DATA_URL =
+  /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|heic|heif|tiff?);base64,[A-Za-z0-9+/=\s]+$/i;
+
+/**
+ * A receipt is shared with the whole group. Only return raster image data
+ * URLs, so a crafted `javascript:` value can never become a link.
+ */
+export function safeReceiptUrl(value) {
+  if (typeof value !== "string" || value.length > 500_000) return null;
+  return SAFE_RECEIPT_DATA_URL.test(value) ? value : null;
+}
+
 export const SPLIT_LABELS = {
   equal: "Equally",
   exact: "Exact amounts",

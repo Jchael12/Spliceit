@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   BODY_LIMIT_BYTES,
   forceStateCurrency,
@@ -129,6 +129,8 @@ function send(res, status, payload) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Content-Length", body.length);
+  // Account data must never be cached by a phone, proxy, or CDN.
+  res.setHeader("Cache-Control", "no-store");
   res.end(body);
 }
 
@@ -526,16 +528,46 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const JOIN_CODE_RE = /^[A-Z0-9]{4,12}$/;
 const MAX_GROUP_BYTES = 1.5 * 1024 * 1024;
 const JOIN_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const RECEIPT_DATA_RE =
+  /^data:image\/(?:png|jpe?g|gif|webp|avif|bmp|heic|heif|tiff?);base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_RECEIPT_CHARS = 500_000;
 
 function makeJoinCode() {
   let code = "";
   for (let index = 0; index < 6; index += 1) {
-    code +=
-      JOIN_CODE_ALPHABET[
-        Math.floor(Math.random() * JOIN_CODE_ALPHABET.length)
-      ];
+    code += JOIN_CODE_ALPHABET[randomInt(JOIN_CODE_ALPHABET.length)];
   }
   return code;
+}
+
+/**
+ * Receipts are shared with every group member and rendered as links. Accept
+ * only raster image data URLs, so a crafted `javascript:` URL can never run.
+ */
+function safeReceipt(value) {
+  if (!isObject(value)) return null;
+  const dataUrl = typeof value.dataUrl === "string" ? value.dataUrl : "";
+  if (
+    !dataUrl ||
+    dataUrl.length > MAX_RECEIPT_CHARS ||
+    !RECEIPT_DATA_RE.test(dataUrl)
+  ) {
+    return null;
+  }
+  return {
+    ...value,
+    dataUrl,
+    name: typeof value.name === "string" ? value.name.slice(0, 120) : "",
+  };
+}
+
+function sanitizeExpenses(value) {
+  if (!Array.isArray(value)) return [];
+  return value.map((expense) => {
+    if (!isObject(expense) || expense.receipt === undefined) return expense;
+    const receipt = safeReceipt(expense.receipt);
+    return receipt ? { ...expense, receipt } : { ...expense, receipt: null };
+  });
 }
 
 function normalizeGroupDoc(value) {
@@ -551,7 +583,7 @@ function normalizeGroupDoc(value) {
         ? group.formerMemberIds
         : [],
     },
-    expenses: Array.isArray(value?.expenses) ? value.expenses : [],
+    expenses: sanitizeExpenses(value?.expenses),
     settlements: Array.isArray(value?.settlements) ? value.settlements : [],
     activity: Array.isArray(value?.activity) ? value.activity : [],
   };
@@ -808,19 +840,21 @@ function sanitizeIntent(body) {
     if (isObject(source) && source[key] !== undefined) input[key] = source[key];
   }
   if (!input.id) input.id = randomUUID();
-  const id = String(input.id);
+  const id = String(input.id).slice(0, 128);
   const amount = Number(input.amount);
+  const checkoutUrl = String(input.checkoutUrl ?? "").slice(0, 2048);
 
   return {
     id,
-    groupId: String(input.groupId ?? ""),
-    from: String(input.from ?? ""),
-    to: String(input.to ?? ""),
+    groupId: String(input.groupId ?? "").slice(0, 64),
+    from: String(input.from ?? "").slice(0, 128),
+    to: String(input.to ?? "").slice(0, 128),
     amount: Number.isFinite(amount) ? amount : 0,
-    method: String(input.method ?? ""),
-    note: String(input.note ?? ""),
-    checkoutUrl: String(input.checkoutUrl ?? ""),
-    reference: String(input.reference || `SPI-${id}`),
+    method: String(input.method ?? "").slice(0, 40),
+    note: String(input.note ?? "").slice(0, 1000),
+    // A demo checkout link must be a normal web URL. Never allow javascript:.
+    checkoutUrl: /^https?:\/\//i.test(checkoutUrl) ? checkoutUrl : "",
+    reference: String(input.reference || `SPI-${id}`).slice(0, 128),
     status: "pending",
     createdAt:
       isObject(source) && source.createdAt
@@ -913,11 +947,12 @@ async function handleRegister(req, res) {
   throttle(req, "register", 10, 10 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
-  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const name =
+    typeof body.name === "string" ? body.name.trim().slice(0, 40) : "";
 
   if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
   if (!isValidPassword(body.password)) {
-    throw new HttpError(400, "Password must have at least 8 characters");
+    throw new HttpError(400, "Password must have 8 to 128 characters");
   }
   if (!name) throw new HttpError(400, "Name is required");
 
@@ -1328,6 +1363,7 @@ async function handleJoinGroup(req, res, user) {
 }
 
 async function handleAddGroupMember(req, res, user, groupId) {
+  throttle(req, "add-member", 30, 10 * 60 * 1000);
   const membership = await getMembership(groupId, user.id);
   if (!membership || membership.status !== "active") {
     throw new HttpError(403, "You are not a member of this group");
