@@ -86,6 +86,21 @@ export default function Login() {
   }, [cloudReady, navigate]);
 
   useEffect(() => {
+    // Supabase's implicit email link puts access and refresh tokens in the
+    // URL fragment. The app signs in with a password instead, so drop them
+    // before they can land in history, logs, or screenshots.
+    const hash = window.location.hash.slice(1);
+    if (
+      /(^|&)access_token=/.test(hash) ||
+      /(^|&)refresh_token=/.test(hash)
+    ) {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}`,
+      );
+    }
+
     if (searchParams.get("verified") === "1") {
       setNotice("Email verified. Sign in with your password.");
     }

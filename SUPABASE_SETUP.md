@@ -160,6 +160,8 @@ Current protections:
 - New passwords require at least 8 characters.
 - Sign-in failures use the same message for wrong passwords and unverified
   accounts, so the API does not confirm whether an email exists.
+- Supabase confirmation links can carry temporary tokens in the URL fragment.
+  `/login` removes that fragment immediately and does not store those tokens.
 - Group members receive display names only. Sign-in email stays private to its
   owner.
 - API CORS is an allowlist: the app URL, localhost, and private LAN origins.
