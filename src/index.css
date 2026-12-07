@@ -1,0 +1,236 @@
+@import "tailwindcss";
+@import "@plop-ui/fonts/fonts.css";
+@import "@plop-ui/react/styles.css";
+
+:root {
+  --app-max: 1180px;
+  /* Navigation chrome is the only part that turns dark with the theme.
+     Cards and sheets keep PlopUI's "printed on paper" look. */
+  --app-chrome: var(--plop-sheet);
+  --app-chrome-on: var(--plop-ink-text);
+  --app-chrome-soft: var(--plop-ink-soft);
+  --app-chrome-tint: rgba(246, 196, 69, 0.18);
+  --app-logo-accent: var(--plop-tomato);
+}
+
+[data-plop-theme="dark"] {
+  --app-chrome: color-mix(in srgb, var(--plop-bg) 86%, black);
+  --app-chrome-on: var(--plop-on);
+  --app-chrome-soft: var(--plop-on-soft);
+  --app-chrome-tint: color-mix(in srgb, var(--plop-on) 10%, transparent);
+  --app-logo-accent: #f58a70;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-plop-theme="light"]) {
+    --app-chrome: color-mix(in srgb, var(--plop-bg) 86%, black);
+    --app-chrome-on: var(--plop-on);
+    --app-chrome-soft: var(--plop-on-soft);
+    --app-chrome-tint: color-mix(in srgb, var(--plop-on) 10%, transparent);
+    --app-logo-accent: #f58a70;
+  }
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+html {
+  background: var(--plop-bg);
+}
+
+body {
+  margin: 0;
+  font-family: var(--plop-font-body);
+  background: var(--plop-bg);
+  color: var(--plop-on);
+}
+
+@supports (min-height: 100dvh) {
+  html,
+  body,
+  #root {
+    min-height: 100dvh;
+  }
+}
+
+:where(a, button, input, textarea, select, [tabindex]):focus-visible {
+  outline: 3px solid var(--plop-focus);
+  outline-offset: 3px;
+}
+
+/* Sheet's default padding is generous. This keeps small stat cards compact. */
+.sheet-compact {
+  padding: 20px !important;
+}
+
+@media (max-width: 560px) {
+  .sheet-compact {
+    padding: 16px !important;
+  }
+}
+
+/* Contrast contract:
+   - `.ink` / `.soft`  → text on the themed app surface (changes with theme).
+   - `.paper-ink` / `.paper-soft` → text on PlopUI paper/sheets (always light).
+   - `.chrome-*` → sidebar, header and mobile bar text and fills. */
+.soft {
+  color: var(--plop-on-soft);
+}
+
+.border-ink {
+  border-color: var(--plop-ink);
+}
+
+.ink {
+  color: var(--plop-on);
+}
+
+.paper-ink {
+  color: var(--plop-ink-text);
+}
+
+.paper-soft {
+  color: var(--plop-ink-soft);
+}
+
+/* Text and fills that belong to the app chrome (sidebar, headers, mobile bar). */
+.chrome-ink {
+  color: var(--app-chrome-on);
+}
+
+.chrome-soft {
+  color: var(--app-chrome-soft);
+}
+
+.chrome-tint {
+  background: var(--app-chrome-tint);
+}
+
+.chrome-hover:hover {
+  background: var(--app-chrome-tint);
+}
+
+.chrome-active {
+  background: var(--app-chrome-active);
+}
+
+.border-chrome {
+  border-color: var(--app-chrome-on);
+}
+
+/* Small hand-drawn numeric inputs used inside participant split rows. */
+.field-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 11px;
+  border: 2.5px solid var(--plop-ink);
+  border-radius: var(--plop-radius-box);
+  background: var(--plop-paper);
+  color: var(--plop-ink-text);
+  font: inherit;
+  font-size: var(--plop-text-md);
+  line-height: 1.2;
+  box-shadow: 2px 3px 0 var(--plop-shadow);
+}
+
+.field-input::placeholder {
+  color: var(--plop-placeholder);
+}
+
+.field-input:focus {
+  outline: none;
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--plop-focus) 25%, transparent),
+    2px 3px 0 var(--plop-shadow);
+}
+
+.field-input[aria-invalid="true"] {
+  border-color: var(--plop-tomato);
+}
+
+/* Native date inputs sit a little high in some browsers. */
+.field-input[type="date"] {
+  min-height: 46px;
+}
+
+/* Keep the mobile bottom bar clear of content and iPhone home indicator. */
+.page-bottom-space {
+  padding-bottom: calc(102px + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  .page-bottom-space {
+    padding-bottom: 48px;
+  }
+}
+
+/* A little paper grain on the app shell divider. */
+.sidebar-rule {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--plop-ink) 0 6px,
+    transparent 6px 12px
+  );
+  opacity: 0.2;
+}
+
+/* Hide number input spinners so totals stay tidy. */
+.no-spin::-webkit-outer-spin-button,
+.no-spin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.no-spin {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+/* Mobile-first input and touch behaviour. */
+html,
+body {
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
+}
+
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role="button"],
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+@media (max-width: 1023px) {
+  nav button,
+  nav a {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Leave room for the password reveal button. */
+.password-field .TextField_input {
+  padding-right: 3.5rem;
+}
+
+/* Lift toasts above the mobile navigation bar and its safe area. */
+@media (max-width: 1023px) {
+  .Toast_zone {
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+    z-index: 50;
+  }
+}

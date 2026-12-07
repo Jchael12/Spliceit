@@ -1,0 +1,544 @@
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Cloud, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
+import {
+  Button,
+  Callout,
+  Heading,
+  Sheet,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+  TextField,
+  toast,
+} from "@plop-ui/react";
+import { useApp } from "../context/AppContext";
+
+const FALLBACK_ERROR = "Could not continue. Try again.";
+
+function readError(value) {
+  if (typeof value === "string" && value.trim()) return value;
+  if (value instanceof Error && value.message) return value.message;
+  if (value && typeof value === "object") {
+    const nested = value.error ?? value.message ?? value.detail;
+    if (typeof nested === "string" && nested.trim()) return nested;
+    if (nested instanceof Error && nested.message) return nested.message;
+  }
+  return FALLBACK_ERROR;
+}
+
+function hasReturnedError(value) {
+  return (
+    value &&
+    typeof value === "object" &&
+    (value.ok === false || value.status === "error" || Boolean(value.error))
+  );
+}
+
+function PasswordField({
+  value,
+  onChange,
+  autoComplete,
+  required,
+  hint,
+  label = "Password",
+}) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className="password-field relative">
+      <TextField
+        label={label}
+        type={visible ? "text" : "password"}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={onChange}
+        required={required}
+        hint={hint}
+        maxLength={128}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((current) => !current)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-pressed={visible}
+        className="absolute bottom-2 right-2 grid h-9 w-9 place-items-center rounded-full border-2 border-transparent text-[var(--plop-ink-soft)] transition-colors hover:border-[var(--plop-ink)] hover:bg-[var(--plop-mustard)] hover:text-[var(--plop-ink-text)]"
+      >
+        {visible ? (
+          <EyeOff size={19} strokeWidth={2.2} aria-hidden="true" />
+        ) : (
+          <Eye size={19} strokeWidth={2.2} aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  );
+}
+
+export default function Login() {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const {
+    auth,
+    login,
+    register,
+    resendVerification,
+    requestPasswordReset,
+    resetPassword,
+  } = useApp();
+  const [mode, setMode] = useState("signin");
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [resetForm, setResetForm] = useState({ password: "", confirm: "" });
+  const [submitError, setSubmitError] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [noticeTitle, setNoticeTitle] = useState("Email verification");
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [recoveryStep, setRecoveryStep] = useState(null);
+  const [recoveryToken, setRecoveryToken] = useState("");
+  const [recoveryAccessToken, setRecoveryAccessToken] = useState("");
+  const [recoveryBusy, setRecoveryBusy] = useState(false);
+
+  const cloudReady = auth?.mode === "cloud" && auth?.status === "ready";
+
+  useEffect(() => {
+    if (cloudReady) navigate("/", { replace: true });
+  }, [cloudReady, navigate]);
+
+  useEffect(() => {
+    // Supabase's implicit email link puts tokens in the URL fragment. Keep a
+    // recovery token in memory long enough to set a new password, then drop
+    // every token before it can land in history, logs, or screenshots.
+    const hash = window.location.hash.slice(1);
+    const hashParams = new URLSearchParams(hash);
+    const hashAccessToken = hashParams.get("access_token") || "";
+    const hashType = hashParams.get("type") || "";
+
+    if (hashAccessToken && hashType === "recovery") {
+      setRecoveryAccessToken(hashAccessToken);
+      setRecoveryStep("reset");
+      setNotice(null);
+      setSubmitError(null);
+    }
+    if (
+      /(^|&)access_token=/.test(hash) ||
+      /(^|&)refresh_token=/.test(hash)
+    ) {
+      window.history.replaceState(
+        null,
+        "",
+        `${window.location.pathname}${window.location.search}`,
+      );
+    }
+
+    if (searchParams.get("verified") === "1") {
+      setNoticeTitle("Email verification");
+      setNotice("Email verified. Sign in with your password.");
+    }
+
+    if (searchParams.get("reset") === "1") {
+      const token = searchParams.get("token") || "";
+      if (token) {
+        setRecoveryToken(token);
+        setRecoveryStep("reset");
+      } else if (!hashAccessToken) {
+        setRecoveryStep("request");
+      }
+      setNotice(null);
+      setSubmitError(null);
+      // A recovery token is single-use and must not stay in browser history.
+      window.history.replaceState(null, "", "/login");
+    }
+
+    const verificationError =
+      searchParams.get("error_description") || searchParams.get("error");
+    if (verificationError) {
+      const resetError =
+        searchParams.get("reset") === "1" || hashType === "recovery";
+      setSubmitError(
+        `${resetError ? "Reset link failed" : "Email verification failed"}: ${verificationError}`,
+      );
+    }
+  }, [searchParams]);
+
+  const update = (key, value) => {
+    setForm((previous) => ({ ...previous, [key]: value }));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setSubmitError(null);
+    setNotice(null);
+    setBusy(true);
+
+    try {
+      const outcome =
+        mode === "signin"
+          ? await login(form.email.trim(), form.password)
+          : await register(
+              form.email.trim(),
+              form.password,
+              form.name.trim(),
+            );
+
+      if (hasReturnedError(outcome)) {
+        throw new Error(readError(outcome.error ?? outcome.message));
+      }
+
+      if (outcome?.verificationRequired) {
+        setMode("signin");
+        setNeedsVerification(true);
+        setNoticeTitle("Email verification");
+        setNotice(
+          outcome.emailSent === false
+            ? outcome.emailProblem === "auth"
+              ? "Account created, but the mail API key was rejected. Fix the server mail settings, then tap resend."
+              : outcome.emailProblem === "invalid"
+                ? "Account created, but the sender address was rejected. Fix the server mail settings, then tap resend."
+                : outcome.emailProblem === "server"
+                  ? "Account created, but the mail sender is not working. Fix the server mail settings, then tap resend."
+                  : outcome.emailProblem === "rate"
+                    ? "Account created, but too many emails were sent recently. Wait an hour, then tap resend."
+                    : "Account created, but the confirmation email could not be sent. Tap resend in a moment."
+            : `Check ${outcome.email || form.email} for a confirmation link, then sign in here. If you already have an account, sign in now.`,
+        );
+        toast.success(
+          outcome.emailSent === false ? "Account created" : "Check your email",
+          { burst: true },
+        );
+        return;
+      }
+
+      toast.success(mode === "signin" ? "Signed in" : "Account created", {
+        burst: true,
+      });
+      navigate("/", { replace: true });
+    } catch (error) {
+      if (error?.verificationRequired) setNeedsVerification(true);
+      setSubmitError(readError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResend = async () => {
+    const email = form.email.trim();
+    if (!email) {
+      setSubmitError("Enter your email first.");
+      return;
+    }
+    setSubmitError(null);
+    setNotice(null);
+    setResending(true);
+    try {
+      await resendVerification(email);
+      setNeedsVerification(true);
+      setNoticeTitle("Email verification");
+      setNotice(`Confirmation email sent to ${email}. Check your inbox.`);
+      toast.success("Confirmation email sent");
+    } catch (error) {
+      setSubmitError(readError(error));
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const openPasswordReset = () => {
+    setRecoveryStep("request");
+    setRecoveryToken("");
+    setRecoveryAccessToken("");
+    setSubmitError(null);
+    setNotice(null);
+  };
+
+  const handleRequestReset = async (event) => {
+    event.preventDefault();
+    const email = form.email.trim();
+    if (!email) {
+      setSubmitError("Enter your email first.");
+      return;
+    }
+    setSubmitError(null);
+    setNotice(null);
+    setRecoveryBusy(true);
+    try {
+      await requestPasswordReset(email);
+      setNoticeTitle("Password reset");
+      setNotice(
+        `If ${email} has a SplitInk account, a reset link is on its way. Check the inbox and spam folder.`,
+      );
+      setRecoveryStep(null);
+      toast.success("Reset request sent");
+    } catch (error) {
+      setSubmitError(readError(error));
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const handleResetSubmit = async (event) => {
+    event.preventDefault();
+    const password = resetForm.password;
+    if (password.length < 8) {
+      setSubmitError("Use 8 to 128 characters.");
+      return;
+    }
+    if (password !== resetForm.confirm) {
+      setSubmitError("The two passwords do not match.");
+      return;
+    }
+    if (!recoveryToken && !recoveryAccessToken) {
+      setSubmitError("Reset link is invalid or expired. Request a new link.");
+      return;
+    }
+    setSubmitError(null);
+    setNotice(null);
+    setRecoveryBusy(true);
+    try {
+      await resetPassword({
+        token: recoveryToken || undefined,
+        accessToken: recoveryAccessToken || undefined,
+        password,
+      });
+      setRecoveryStep(null);
+      setRecoveryToken("");
+      setRecoveryAccessToken("");
+      setResetForm({ password: "", confirm: "" });
+      setForm((previous) => ({ ...previous, password: "" }));
+      setMode("signin");
+      setNoticeTitle("Password reset");
+      setNotice("Password updated. Sign in with the new password.");
+      toast.success("Password updated");
+    } catch (error) {
+      setSubmitError(readError(error));
+    } finally {
+      setRecoveryBusy(false);
+    }
+  };
+
+  const shownError =
+    submitError ?? (auth?.status === "error" ? auth?.error : null);
+
+  return (
+    <div className="flex min-h-screen justify-center bg-[var(--plop-bg)] px-3 py-6 sm:items-center sm:px-6 sm:py-10">
+      <Sheet tape="mustard" className="w-full min-w-0 max-w-md self-start sm:self-auto">
+        <div className="flex items-center gap-2">
+          <Cloud size={21} strokeWidth={2.2} aria-hidden="true" />
+          <Heading level={1} scribble={false} writeOn={false}>
+            Account
+          </Heading>
+        </div>
+
+        <p className="paper-soft mt-2 text-[13px] leading-snug">
+          {recoveryStep === "reset"
+            ? "Choose a new password for your account."
+            : recoveryStep === "request"
+              ? "Enter your account email and we will send a reset link."
+              : "Sign in to keep your groups, bills and balances in your own account."}
+        </p>
+
+        {notice ? (
+          <Callout
+            title={noticeTitle}
+            tone="success"
+            role="status"
+            buddy={false}
+          >
+            {notice}
+          </Callout>
+        ) : null}
+
+        {shownError ? (
+          <Callout
+            title={recoveryStep ? "Reset password" : "Could not sign in"}
+            tone="error"
+            role="alert"
+            buddy={false}
+          >
+            {shownError}
+          </Callout>
+        ) : null}
+
+        {recoveryStep ? (
+          <form
+            onSubmit={
+              recoveryStep === "reset" ? handleResetSubmit : handleRequestReset
+            }
+            className="mt-5 grid min-w-0 gap-4"
+          >
+            {recoveryStep === "request" ? (
+              <TextField
+                label="Email"
+                type="email"
+                autoComplete="email"
+                value={form.email}
+                onChange={(event) => update("email", event.target.value)}
+                maxLength={254}
+                required
+              />
+            ) : (
+              <>
+                <PasswordField
+                  label="New password"
+                  autoComplete="new-password"
+                  value={resetForm.password}
+                  onChange={(event) =>
+                    setResetForm((previous) => ({
+                      ...previous,
+                      password: event.target.value,
+                    }))
+                  }
+                  required
+                  hint="Use 8 to 128 characters."
+                />
+                <PasswordField
+                  label="Confirm new password"
+                  autoComplete="new-password"
+                  value={resetForm.confirm}
+                  onChange={(event) =>
+                    setResetForm((previous) => ({
+                      ...previous,
+                      confirm: event.target.value,
+                    }))
+                  }
+                  required
+                />
+              </>
+            )}
+
+            <Button
+              type="submit"
+              variant="tomato"
+              size="lg"
+              loading={recoveryBusy}
+              loadingLabel="Working"
+              iconLeft={<LockKeyhole size={18} />}
+            >
+              {recoveryStep === "reset" ? "Set new password" : "Send reset link"}
+            </Button>
+            <Button
+              type="button"
+              variant="plain"
+              size="sm"
+              onClick={() => {
+                setRecoveryStep(null);
+                setRecoveryToken("");
+                setRecoveryAccessToken("");
+                setResetForm({ password: "", confirm: "" });
+                setSubmitError(null);
+                setNotice(null);
+              }}
+            >
+              Back to sign in
+            </Button>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="mt-5 grid min-w-0 gap-4">
+            <Tabs
+              value={mode}
+              onValueChange={(value) => {
+                setMode(value);
+                setSubmitError(null);
+                setNotice(null);
+                setNeedsVerification(false);
+              }}
+            >
+              <TabList label="Account options">
+                <Tab value="signin">Sign in</Tab>
+                <Tab value="register">Create account</Tab>
+              </TabList>
+
+              <TabPanel value="signin">
+                <div className="grid gap-4">
+                  <TextField
+                    label="Email"
+                    type="email"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(event) => update("email", event.target.value)}
+                    maxLength={254}
+                    required={mode === "signin"}
+                  />
+                  <PasswordField
+                    autoComplete="current-password"
+                    value={form.password}
+                    onChange={(event) => update("password", event.target.value)}
+                    required={mode === "signin"}
+                  />
+                  <Button
+                    type="button"
+                    variant="plain"
+                    size="sm"
+                    onClick={openPasswordReset}
+                  >
+                    Forgot password?
+                  </Button>
+                </div>
+              </TabPanel>
+
+              <TabPanel value="register">
+                <div className="grid gap-4">
+                  <TextField
+                    label="Name"
+                    autoComplete="name"
+                    value={form.name}
+                    onChange={(event) => update("name", event.target.value)}
+                    maxLength={40}
+                    required={mode === "register"}
+                  />
+                  <TextField
+                    label="Email"
+                    type="email"
+                    autoComplete="email"
+                    value={form.email}
+                    onChange={(event) => update("email", event.target.value)}
+                    maxLength={254}
+                    required={mode === "register"}
+                  />
+                  <PasswordField
+                    autoComplete="new-password"
+                    value={form.password}
+                    onChange={(event) => update("password", event.target.value)}
+                    required={mode === "register"}
+                    hint="Use 8 to 128 characters."
+                  />
+                </div>
+              </TabPanel>
+            </Tabs>
+
+            {needsVerification ? (
+              <Button
+                type="button"
+                variant="mustard"
+                size="sm"
+                loading={resending}
+                loadingLabel="Sending"
+                onClick={handleResend}
+              >
+                Resend verification email
+              </Button>
+            ) : null}
+
+            <Button
+              type="submit"
+              variant="tomato"
+              size="lg"
+              loading={busy}
+              loadingLabel="Working"
+              iconLeft={
+                mode === "signin" ? (
+                  <LockKeyhole size={18} />
+                ) : (
+                  <UserRound size={18} />
+                )
+              }
+            >
+              {mode === "signin" ? "Sign in" : "Create account"}
+            </Button>
+          </form>
+        )}
+      </Sheet>
+    </div>
+  );
+}
