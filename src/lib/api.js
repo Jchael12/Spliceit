@@ -78,6 +78,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  verifyEmail: (token) =>
+    apiRequest(`/auth/verify?token=${encodeURIComponent(token)}`),
   requestPasswordReset: (input) =>
     apiRequest("/auth/password-reset", {
       method: "POST",
@@ -87,6 +89,11 @@ export const api = {
     apiRequest("/auth/password-reset/confirm", {
       method: "POST",
       body: JSON.stringify(input),
+    }),
+  deleteAccount: (password) =>
+    apiRequest("/account", {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
     }),
   me: () => apiRequest("/auth/me"),
   getGroups: () => apiRequest("/groups"),

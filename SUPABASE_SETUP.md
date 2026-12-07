@@ -144,9 +144,11 @@ Copy `.env.example` to `.env.local`, fill the values, then run:
 npx vercel dev
 ```
 
-`npm run dev` still uses the local JSON API on port `8787`. It auto-confirms
-new accounts because it has no mailer. `vercel dev` uses the Supabase function
-and therefore requires the confirmation email flow.
+`npm run dev` still uses the local JSON API on port `8787`. The local API has no
+mailer, so it creates the account unverified and prints the single-use
+verification link in the API terminal. The app also shows the link after
+registration. Sign-in stays blocked until that link is opened. `vercel dev` uses
+the Supabase function and sends the real confirmation email.
 
 ## Webhook callbacks
 

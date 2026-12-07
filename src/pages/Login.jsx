@@ -43,6 +43,7 @@ function PasswordField({
   required,
   hint,
   label = "Password",
+  name = "password",
 }) {
   const [visible, setVisible] = useState(false);
 
@@ -52,6 +53,7 @@ function PasswordField({
         label={label}
         type={visible ? "text" : "password"}
         autoComplete={autoComplete}
+        name={name}
         value={value}
         onChange={onChange}
         required={required}
@@ -83,6 +85,7 @@ export default function Login() {
     login,
     register,
     resendVerification,
+    verifyEmail,
     requestPasswordReset,
     resetPassword,
   } = useApp();
@@ -92,6 +95,7 @@ export default function Login() {
   const [submitError, setSubmitError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [noticeTitle, setNoticeTitle] = useState("Email verification");
+  const [devVerifyUrl, setDevVerifyUrl] = useState("");
   const [needsVerification, setNeedsVerification] = useState(false);
   const [busy, setBusy] = useState(false);
   const [resending, setResending] = useState(false);
@@ -105,6 +109,41 @@ export default function Login() {
   useEffect(() => {
     if (cloudReady) navigate("/", { replace: true });
   }, [cloudReady, navigate]);
+
+  useEffect(() => {
+    const token = searchParams.get("verify");
+    if (!token) return undefined;
+
+    // Drop the single-use token before it can stay in browser history.
+    window.history.replaceState(null, "", "/login");
+    let active = true;
+    setMode("signin");
+    verifyEmail(token)
+      .then((result) => {
+        if (!active) return;
+        if (result?.email) {
+          setForm((previous) => ({
+            ...previous,
+            email: result.email,
+            password: "",
+          }));
+        }
+        setSubmitError(null);
+        setNeedsVerification(false);
+        setNoticeTitle("Email verification");
+        setNotice("Email verified. Sign in with your password.");
+        toast.success("Email verified", { burst: true });
+      })
+      .catch((error) => {
+        if (!active) return;
+        setSubmitError(
+          `Email verification failed: ${readError(error)}`,
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchParams, verifyEmail]);
 
   useEffect(() => {
     // Supabase's implicit email link puts tokens in the URL fragment. Keep a
@@ -170,6 +209,7 @@ export default function Login() {
     event.preventDefault();
     setSubmitError(null);
     setNotice(null);
+    setDevVerifyUrl("");
     setBusy(true);
 
     try {
@@ -188,20 +228,28 @@ export default function Login() {
 
       if (outcome?.verificationRequired) {
         setMode("signin");
+        setForm((previous) => ({
+          ...previous,
+          email: outcome.email || previous.email,
+          password: "",
+        }));
         setNeedsVerification(true);
         setNoticeTitle("Email verification");
+        setDevVerifyUrl(outcome.verificationUrl || "");
         setNotice(
-          outcome.emailSent === false
-            ? outcome.emailProblem === "auth"
-              ? "Account created, but the mail API key was rejected. Fix the server mail settings, then tap resend."
-              : outcome.emailProblem === "invalid"
-                ? "Account created, but the sender address was rejected. Fix the server mail settings, then tap resend."
-                : outcome.emailProblem === "server"
-                  ? "Account created, but the mail sender is not working. Fix the server mail settings, then tap resend."
-                  : outcome.emailProblem === "rate"
-                    ? "Account created, but too many emails were sent recently. Wait an hour, then tap resend."
-                    : "Account created, but the confirmation email could not be sent. Tap resend in a moment."
-            : `Check ${outcome.email || form.email} for a confirmation link, then sign in here. If you already have an account, sign in now.`,
+          outcome.verificationUrl
+            ? "Development mode: open the verification link below, then sign in."
+            : outcome.emailSent === false
+              ? outcome.emailProblem === "auth"
+                ? "Account created, but the mail API key was rejected. Fix the server mail settings, then tap resend."
+                : outcome.emailProblem === "invalid"
+                  ? "Account created, but the sender address was rejected. Fix the server mail settings, then tap resend."
+                  : outcome.emailProblem === "server"
+                    ? "Account created, but the mail sender is not working. Fix the server mail settings, then tap resend."
+                    : outcome.emailProblem === "rate"
+                      ? "Account created, but too many emails were sent recently. Wait an hour, then tap resend."
+                      : "Account created, but the confirmation email could not be sent. Tap resend in a moment."
+              : `Check ${outcome.email || form.email} for a confirmation link, then sign in here. If you already have an account, sign in now.`,
         );
         toast.success(
           outcome.emailSent === false ? "Account created" : "Check your email",
@@ -230,12 +278,18 @@ export default function Login() {
     }
     setSubmitError(null);
     setNotice(null);
+    setDevVerifyUrl("");
     setResending(true);
     try {
-      await resendVerification(email);
+      const result = await resendVerification(email);
       setNeedsVerification(true);
       setNoticeTitle("Email verification");
-      setNotice(`Confirmation email sent to ${email}. Check your inbox.`);
+      setDevVerifyUrl(result?.verificationUrl || "");
+      setNotice(
+        result?.verificationUrl
+          ? "Development mode: open the verification link below, then sign in."
+          : `Confirmation email sent to ${email}. Check your inbox.`,
+      );
       toast.success("Confirmation email sent");
     } catch (error) {
       setSubmitError(readError(error));
@@ -346,6 +400,16 @@ export default function Login() {
             buddy={false}
           >
             {notice}
+            {devVerifyUrl ? (
+              <p className="mt-2 break-all">
+                <a
+                  href={devVerifyUrl}
+                  className="font-bold underline underline-offset-2"
+                >
+                  Open verification link
+                </a>
+              </p>
+            ) : null}
           </Callout>
         ) : null}
 
@@ -371,6 +435,7 @@ export default function Login() {
               <TextField
                 label="Email"
                 type="email"
+                name="email"
                 autoComplete="email"
                 value={form.email}
                 onChange={(event) => update("email", event.target.value)}
@@ -381,6 +446,7 @@ export default function Login() {
               <>
                 <PasswordField
                   label="New password"
+                  name="new-password"
                   autoComplete="new-password"
                   value={resetForm.password}
                   onChange={(event) =>
@@ -394,6 +460,7 @@ export default function Login() {
                 />
                 <PasswordField
                   label="Confirm new password"
+                  name="confirm-password"
                   autoComplete="new-password"
                   value={resetForm.confirm}
                   onChange={(event) =>
@@ -438,9 +505,13 @@ export default function Login() {
             <Tabs
               value={mode}
               onValueChange={(value) => {
+                if (value !== mode) {
+                  setForm((previous) => ({ ...previous, password: "" }));
+                }
                 setMode(value);
                 setSubmitError(null);
                 setNotice(null);
+                setDevVerifyUrl("");
                 setNeedsVerification(false);
               }}
             >
@@ -450,60 +521,67 @@ export default function Login() {
               </TabList>
 
               <TabPanel value="signin">
-                <div className="grid gap-4">
-                  <TextField
-                    label="Email"
-                    type="email"
-                    autoComplete="email"
-                    value={form.email}
-                    onChange={(event) => update("email", event.target.value)}
-                    maxLength={254}
-                    required={mode === "signin"}
-                  />
-                  <PasswordField
-                    autoComplete="current-password"
-                    value={form.password}
-                    onChange={(event) => update("password", event.target.value)}
-                    required={mode === "signin"}
-                  />
-                  <Button
-                    type="button"
-                    variant="plain"
-                    size="sm"
-                    onClick={openPasswordReset}
-                  >
-                    Forgot password?
-                  </Button>
-                </div>
+                {mode === "signin" ? (
+                  <div className="grid gap-4">
+                    <TextField
+                      label="Email"
+                      type="email"
+                      name="email"
+                      autoComplete="username"
+                      value={form.email}
+                      onChange={(event) => update("email", event.target.value)}
+                      maxLength={254}
+                      required
+                    />
+                    <PasswordField
+                      autoComplete="current-password"
+                      value={form.password}
+                      onChange={(event) => update("password", event.target.value)}
+                      required
+                    />
+                    <Button
+                      type="button"
+                      variant="plain"
+                      size="sm"
+                      onClick={openPasswordReset}
+                    >
+                      Forgot password?
+                    </Button>
+                  </div>
+                ) : null}
               </TabPanel>
 
               <TabPanel value="register">
-                <div className="grid gap-4">
-                  <TextField
-                    label="Name"
-                    autoComplete="name"
-                    value={form.name}
-                    onChange={(event) => update("name", event.target.value)}
-                    maxLength={40}
-                    required={mode === "register"}
-                  />
-                  <TextField
-                    label="Email"
-                    type="email"
-                    autoComplete="email"
-                    value={form.email}
-                    onChange={(event) => update("email", event.target.value)}
-                    maxLength={254}
-                    required={mode === "register"}
-                  />
-                  <PasswordField
-                    autoComplete="new-password"
-                    value={form.password}
-                    onChange={(event) => update("password", event.target.value)}
-                    required={mode === "register"}
-                    hint="Use 8 to 128 characters."
-                  />
-                </div>
+                {mode === "register" ? (
+                  <div className="grid gap-4">
+                    <TextField
+                      label="Name"
+                      name="name"
+                      autoComplete="name"
+                      value={form.name}
+                      onChange={(event) => update("name", event.target.value)}
+                      maxLength={40}
+                      required
+                    />
+                    <TextField
+                      label="Email"
+                      type="email"
+                      name="email"
+                      autoComplete="email"
+                      value={form.email}
+                      onChange={(event) => update("email", event.target.value)}
+                      maxLength={254}
+                      required
+                    />
+                    <PasswordField
+                      autoComplete="new-password"
+                      value={form.password}
+                      onChange={(event) => update("password", event.target.value)}
+                      required
+                      hint="Use 8 to 128 characters."
+                    />
+                  </div>
+                ) : null}
               </TabPanel>
             </Tabs>
 

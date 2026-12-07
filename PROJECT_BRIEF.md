@@ -57,6 +57,7 @@ Notes:
 - Undo: destructive deletes and member removal.
 - Accounts: required sign-in and registration. New accounts start empty and remain locked until the email link is opened.
 - Password reset: request a single-use link from the sign-in page, open it, and set a new password. Unknown addresses get the same generic response, so the form does not reveal registered emails.
+- Account deletion: from Settings, confirm with the account password and the word DELETE. The account, profile, private state, notifications, payment intents and sessions are removed. Shared groups stay with other members; groups you created pass to another active member, or are deleted when no one else belongs to them.
 - Payments: demo payment requests for GCash, Maya, PayPal, bank transfer, and cash.
 - PWA: installable shell with offline app caching.
 
@@ -163,9 +164,11 @@ Sync rules:
 | `POST` | `/api/auth/register` | Create account and send email confirmation |
 | `POST` | `/api/auth/login` | Sign in after email confirmation |
 | `POST` | `/api/auth/resend` | Resend the confirmation email |
+| `GET` | `/api/auth/verify?token=...` | Confirm a local account by its single-use link token |
 | `POST` | `/api/auth/password-reset` | Request a reset link |
 | `POST` | `/api/auth/password-reset/confirm` | Verify a recovery token and set a new password |
 | `GET` | `/api/auth/me` | Current user |
+| `DELETE` | `/api/account` | Delete the signed-in account and private data |
 | `GET` | `/api/state` | Read cloud state |
 | `PUT` | `/api/state` | Save cloud state |
 | `POST` | `/api/payments/intents` | Create intent |

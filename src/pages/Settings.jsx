@@ -9,6 +9,7 @@ import {
   RotateCcw,
   Save,
   Sun,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import {
@@ -64,8 +65,12 @@ export default function Settings() {
     theme,
     setTheme,
     resetAccountData,
+    deleteAccount,
   } = useApp();
   const [form, setForm] = useState(() => formFromProfile(profile));
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirm, setDeleteConfirm] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     setForm(formFromProfile(profile));
@@ -101,6 +106,31 @@ export default function Settings() {
       toast.error(error.message || "Could not clear account data.");
     }
   };
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirm.trim().toUpperCase() !== "DELETE") {
+      toast.error('Type DELETE to confirm account deletion.');
+      return;
+    }
+    if (!deletePassword) {
+      toast.error("Enter your password to delete the account.");
+      return;
+    }
+    const confirmed = window.confirm(
+      "Delete your SplitInk account permanently?\n\nThis removes your profile, sign-in, private data and notifications. Shared groups stay for other members. This cannot be undone.",
+    );
+    if (!confirmed) return;
+    setDeleting(true);
+    try {
+      await deleteAccount(deletePassword);
+      toast.success("Account deleted", { burst: true });
+    } catch (error) {
+      toast.error(error.message || "Could not delete the account.");
+      setDeleting(false);
+    }
+  };
+
+  const deleteConfirmed = deleteConfirm.trim().toUpperCase() === "DELETE";
 
   const paidCount = expenses.filter(
     (expense) => expense.paidBy === profile.id,
@@ -406,6 +436,53 @@ export default function Settings() {
           </div>
         </div>
       </form>
+
+      <Sheet tape="tomato" className="sheet-compact mt-6">
+        <div className="flex items-center gap-2">
+          <Trash2 size={20} aria-hidden="true" />
+          <Heading level={3} scribble={false} writeOn={false}>
+            Delete account
+          </Heading>
+        </div>
+        <p className="paper-soft mt-1 text-[13px]">
+          Permanently removes your profile, sign-in, private data and
+          notifications. Shared groups stay for their other members. Groups
+          created by you pass to another active member, or are removed when no
+          one else belongs to them. This cannot be undone.
+        </p>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <TextField
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            value={deletePassword}
+            onChange={(event) => setDeletePassword(event.target.value)}
+            maxLength={128}
+            disabled={deleting}
+          />
+          <TextField
+            label='Type "DELETE" to confirm'
+            value={deleteConfirm}
+            onChange={(event) => setDeleteConfirm(event.target.value)}
+            autoComplete="off"
+            maxLength={12}
+            disabled={deleting}
+          />
+        </div>
+
+        <div className="mt-4">
+          <Button
+            type="button"
+            variant="tomato"
+            iconLeft={<Trash2 size={17} />}
+            onClick={handleDeleteAccount}
+            disabled={deleting || !deletePassword || !deleteConfirmed}
+          >
+            {deleting ? "Deleting account…" : "Delete account permanently"}
+          </Button>
+        </div>
+      </Sheet>
     </>
   );
 }

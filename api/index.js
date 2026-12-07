@@ -26,7 +26,7 @@ const BREVO_SENDER_NAME = process.env.BREVO_SENDER_NAME || "SplitInk";
 const MAX_BODY_BYTES = Math.min(BODY_LIMIT_BYTES, 4 * 1024 * 1024);
 
 const CORS_BASE_HEADERS = {
-  "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
   "Access-Control-Allow-Headers":
     "Content-Type,Authorization,x-payment-signature",
   "Access-Control-Max-Age": "86400",
@@ -1149,6 +1149,96 @@ async function handleLogin(req, res) {
   });
 }
 
+async function handleDeleteAccount(req, res, user) {
+  throttle(req, "delete-account", 5, 10 * 60 * 1000);
+  const body = await readJson(req);
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!isValidPassword(password)) {
+    throw new HttpError(401, "Password is incorrect");
+  }
+
+  try {
+    await supabaseFetch("/auth/v1/token?grant_type=password", {
+      method: "POST",
+      body: { email: user.email, password },
+    });
+  } catch {
+    throw new HttpError(401, "Password is incorrect");
+  }
+
+  // Keep shared groups alive. Transfer ownership and keep the deleted user as
+  // a former member so other members keep their historical balances.
+  const memberRows = await supabaseFetch(
+    `/rest/v1/group_members?user_id=eq.${encode(user.id)}&select=group_id`,
+  );
+  const createdRows = await supabaseFetch(
+    `/rest/v1/groups?created_by=eq.${encode(user.id)}&deleted_at=is.null&select=id`,
+  );
+  const groupIds = new Set(
+    [...(Array.isArray(memberRows) ? memberRows : []), ...(Array.isArray(createdRows) ? createdRows : [])]
+      .map((row) => row.group_id || row.id)
+      .filter((id) => typeof id === "string" && GROUP_ID_RE.test(id)),
+  );
+
+  for (const groupId of groupIds) {
+    const row = await getGroupRow(groupId);
+    if (!row || row.deleted_at) continue;
+    const doc = normalizeGroupDoc(row.data);
+    const group = doc.group;
+    const involved =
+      group.memberIds.includes(user.id) ||
+      group.pendingMemberIds.includes(user.id) ||
+      group.formerMemberIds.includes(user.id) ||
+      row.created_by === user.id;
+    if (!involved) continue;
+
+    group.memberIds = group.memberIds.filter((id) => id !== user.id);
+    group.pendingMemberIds = group.pendingMemberIds.filter(
+      (id) => id !== user.id,
+    );
+    if (!group.formerMemberIds.includes(user.id)) {
+      group.formerMemberIds.push(user.id);
+    }
+
+    let createdBy = row.created_by;
+    if (createdBy === user.id) {
+      const successorRows = await supabaseFetch(
+        `/rest/v1/group_members?group_id=eq.${encode(groupId)}&user_id=neq.${encode(user.id)}&status=eq.active&select=user_id&limit=1`,
+      );
+      const successor =
+        Array.isArray(successorRows) && successorRows[0]
+          ? successorRows[0].user_id
+          : null;
+      if (!successor) {
+        await supabaseFetch(
+          `/rest/v1/groups?id=eq.${encode(groupId)}`,
+          { method: "DELETE" },
+        );
+        continue;
+      }
+      createdBy = successor;
+      group.createdBy = successor;
+    }
+
+    const revision = (Number(row.revision) || 1) + 1;
+    group.revision = revision;
+    await supabaseFetch(`/rest/v1/groups?id=eq.${encode(groupId)}`, {
+      method: "PATCH",
+      body: {
+        data: doc,
+        created_by: createdBy,
+        revision,
+        updated_at: new Date().toISOString(),
+      },
+    });
+  }
+
+  await supabaseFetch(`/auth/v1/admin/users/${encode(user.id)}`, {
+    method: "DELETE",
+  });
+  send(res, 200, { ok: true, deleted: true });
+}
+
 async function handleResendVerification(req, res) {
   throttle(req, "resend", 5, 10 * 60 * 1000);
   const body = await readJson(req);
@@ -1688,6 +1778,12 @@ export default async function handler(req, res) {
       const user = await verifyToken(req);
       const profile = await ensureProfile(user);
       send(res, 200, { user: publicUser(user), profile });
+      return;
+    }
+
+    if (path === "account" && method === "DELETE") {
+      const user = await verifyToken(req);
+      await handleDeleteAccount(req, res, user);
       return;
     }
 

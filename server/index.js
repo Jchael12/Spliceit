@@ -43,7 +43,7 @@ const DATA_DIR = path.join(HERE, 'data');
 const DB_FILE = path.join(DATA_DIR, 'splitink.json');
 
 const CORS_BASE_HEADERS = {
-  'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type,Authorization,x-payment-signature',
   'Access-Control-Max-Age': '86400',
 };
@@ -89,6 +89,18 @@ function applyCors(req, res) {
   for (const [key, value] of Object.entries(corsHeaders(req))) {
     res.setHeader(key, value);
   }
+}
+
+function appOrigin(req) {
+  const origin = String(req?.headers?.origin || '').replace(/\/+$/, '');
+  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalNetworkOrigin(origin))) {
+    return origin;
+  }
+  return String(process.env.APP_URL || 'http://localhost:5173').replace(/\/+$/, '');
+}
+
+function makeVerificationUrl(req, token) {
+  return `${appOrigin(req)}/login?verify=${encodeURIComponent(token)}`;
 }
 
 const RATE_BUCKETS = new Map();
@@ -632,20 +644,25 @@ async function handleRegister(req, res) {
   if (typeof body.name !== 'string' || !body.name.trim()) {
     throw new HttpError(400, 'Name is required');
   }
-  if (db.users.some((user) => user.email === email)) {
+
+  const existing = db.users.find((user) => user.email === email);
+  if (existing && existing.emailVerified !== false) {
     throw new HttpError(409, 'Email already registered');
   }
 
   const credentials = createPasswordHash(body.password);
+  const verificationToken = randomBytes(32).toString('hex');
   const user = {
-    id: randomUUID(),
+    id: existing?.id || randomUUID(),
     email,
     name: body.name.trim(),
     salt: credentials.salt,
     passwordHash: credentials.passwordHash,
-    createdAt: new Date().toISOString(),
+    createdAt: existing?.createdAt || new Date().toISOString(),
+    emailVerified: false,
+    verificationToken,
+    verificationExpiresAt: Date.now() + 24 * 60 * 60 * 1000,
   };
-  const token = createToken();
   const state = createDefaultState();
   state.profile = {
     ...state.profile,
@@ -654,20 +671,90 @@ async function handleRegister(req, res) {
     email: user.email,
     currency: 'PHP',
   };
+  const verificationUrl = makeVerificationUrl(req, verificationToken);
 
   commit((next) => {
-    next.users.push(user);
+    if (existing) {
+      next.users = next.users.map((item) => (item.id === user.id ? user : item));
+    } else {
+      next.users.push(user);
+    }
     next.states[user.id] = state;
     next.intents[user.id] = [];
-    next.tokens[token] = user.id;
   });
 
+  console.log(`SplitInk verification link for ${email}: ${verificationUrl}`);
   send(res, 200, {
-    token,
-    user: toPublicUser(user),
-    profile: toPublicUser(user),
-    state,
+    verificationRequired: true,
+    email,
+    emailSent: false,
+    emailProblem: 'dev',
+    verificationUrl,
   });
+}
+
+async function handleResendVerification(req, res) {
+  throttle(req, 'resend', 5, 10 * 60 * 1000);
+  const body = parseJson(await readBody(req));
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, 'Invalid email');
+
+  const user = db.users.find((item) => item.email === email);
+  if (!user || user.emailVerified !== false) {
+    // Same generic response either way, so the endpoint does not reveal
+    // whether an address is registered or already verified.
+    send(res, 200, { ok: true, emailSent: false, emailProblem: 'dev' });
+    return;
+  }
+
+  const verificationToken = randomBytes(32).toString('hex');
+  commit((next) => {
+    next.users = next.users.map((item) =>
+      item.id === user.id
+        ? {
+            ...item,
+            verificationToken,
+            verificationExpiresAt: Date.now() + 24 * 60 * 60 * 1000,
+          }
+        : item,
+    );
+  });
+
+  const verificationUrl = makeVerificationUrl(req, verificationToken);
+  console.log(`SplitInk verification link for ${email}: ${verificationUrl}`);
+  send(res, 200, {
+    ok: true,
+    email,
+    emailSent: false,
+    emailProblem: 'dev',
+    verificationUrl,
+  });
+}
+
+function handleVerifyEmail(req, res, url) {
+  const token = String(url.searchParams.get('token') || '').trim();
+  const user = token
+    ? db.users.find((item) => item.verificationToken === token)
+    : null;
+  if (
+    !user ||
+    !user.verificationExpiresAt ||
+    Number(user.verificationExpiresAt) < Date.now()
+  ) {
+    throw new HttpError(400, 'Verification link is invalid or expired');
+  }
+
+  commit((next) => {
+    next.users = next.users.map((item) => {
+      if (item.id !== user.id) return item;
+      const verified = { ...item, emailVerified: true };
+      delete verified.verificationToken;
+      delete verified.verificationExpiresAt;
+      return verified;
+    });
+  });
+
+  send(res, 200, { ok: true, email: user.email });
 }
 
 async function handleLogin(req, res) {
@@ -677,6 +764,14 @@ async function handleLogin(req, res) {
   const user = db.users.find((item) => item.email === email);
   if (!user || !verifyPassword(body.password, user.salt, user.passwordHash)) {
     throw new HttpError(401, 'Invalid email or password');
+  }
+  if (user.emailVerified === false) {
+    const error = new HttpError(
+      403,
+      'Check your email for the confirmation link, then sign in.',
+    );
+    error.verificationRequired = true;
+    throw error;
   }
 
   const token = createToken();
@@ -700,6 +795,64 @@ async function handleLogin(req, res) {
     profile: toPublicUser(user),
     state,
   });
+}
+
+async function handleDeleteAccount(req, res, user) {
+  throttle(req, 'delete-account', 5, 10 * 60 * 1000);
+  const body = parseJson(await readBody(req));
+  if (!verifyPassword(body.password, user.salt, user.passwordHash)) {
+    throw new HttpError(401, 'Password is incorrect');
+  }
+
+  commit((next) => {
+    next.users = next.users.filter((item) => item.id !== user.id);
+    delete next.states[user.id];
+    delete next.intents[user.id];
+    for (const [token, ownerId] of Object.entries(next.tokens)) {
+      if (ownerId === user.id) delete next.tokens[token];
+    }
+
+    for (const [groupId, record] of Object.entries(next.groups)) {
+      if (!isObject(record?.data?.group)) continue;
+      const doc = groupDocFromRecord(record);
+      const group = doc.group;
+      const involved =
+        group.memberIds.includes(user.id) ||
+        group.pendingMemberIds.includes(user.id) ||
+        group.formerMemberIds.includes(user.id);
+      if (!involved) continue;
+
+      group.memberIds = group.memberIds.filter((id) => id !== user.id);
+      group.pendingMemberIds = group.pendingMemberIds.filter((id) => id !== user.id);
+      if (!group.formerMemberIds.includes(user.id)) {
+        group.formerMemberIds.push(user.id);
+      }
+
+      if (record.createdBy === user.id) {
+        const successor = [...group.memberIds, ...group.formerMemberIds].find(
+          (id) => id !== user.id,
+        );
+        if (!successor) {
+          // Nobody else can open the group, so remove it with the account.
+          delete next.groups[groupId];
+          continue;
+        }
+        group.createdBy = successor;
+      }
+
+      const revision = (Number(record.revision) || 1) + 1;
+      group.revision = revision;
+      next.groups[groupId] = {
+        ...record,
+        data: doc,
+        createdBy: group.createdBy,
+        revision,
+        updatedAt: new Date().toISOString(),
+      };
+    }
+  });
+
+  send(res, 200, { ok: true, deleted: true });
 }
 
 async function handlePutState(req, res, user) {
@@ -827,6 +980,14 @@ async function requestHandler(req, res) {
       await handleLogin(req, res);
       return;
     }
+    if (pathname === '/api/auth/resend' && method === 'POST') {
+      await handleResendVerification(req, res);
+      return;
+    }
+    if (pathname === '/api/auth/verify' && method === 'GET') {
+      handleVerifyEmail(req, res, url);
+      return;
+    }
     if (
       (pathname === '/api/auth/password-reset' ||
         pathname === '/api/auth/password-reset/confirm') &&
@@ -842,6 +1003,12 @@ async function requestHandler(req, res) {
       const user = requireAuth(req);
       const profile = toPublicUser(user);
       send(res, 200, { user: profile, profile });
+      return;
+    }
+
+    if (pathname === '/api/account' && method === 'DELETE') {
+      const user = requireAuth(req);
+      await handleDeleteAccount(req, res, user);
       return;
     }
 

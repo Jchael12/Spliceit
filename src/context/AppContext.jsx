@@ -1094,6 +1094,11 @@ export function AppProvider({ children }) {
     [],
   );
 
+  const verifyEmail = useCallback(
+    async (token) => api.verifyEmail(token),
+    [],
+  );
+
   const requestPasswordReset = useCallback(
     async (email) => api.requestPasswordReset({ email }),
     [],
@@ -1128,6 +1133,14 @@ export function AppProvider({ children }) {
     setUndo(null);
     setAuth({ mode: "local", status: "ready", user: null, error: null });
   }, []);
+
+  const deleteAccount = useCallback(
+    async (password) => {
+      await api.deleteAccount(password);
+      logout();
+    },
+    [logout],
+  );
 
   const retryAuth = useCallback(() => {
     setAuth((previous) => ({
@@ -2302,9 +2315,11 @@ export function AppProvider({ children }) {
       login,
       register,
       resendVerification,
+      verifyEmail,
       requestPasswordReset,
       resetPassword,
       logout,
+      deleteAccount,
       retryAuth,
       syncNow,
       markNotificationRead,
@@ -2328,6 +2343,7 @@ export function AppProvider({ children }) {
       createPaymentIntent,
       currentUser,
       currentUserId,
+      deleteAccount,
       deleteComment,
       deleteExpense,
       deleteGroup,
@@ -2352,6 +2368,7 @@ export function AppProvider({ children }) {
       requestPasswordReset,
       resetPassword,
       resendVerification,
+      verifyEmail,
       removeGroupMember,
       resetAccountData,
       restoreGroupMember,

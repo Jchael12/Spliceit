@@ -114,6 +114,8 @@ page to finish loading, then check the menu again.
 - Settings for profile, notification preferences, theme and paper surface
 - Required accounts with private state sync and shared group sync across devices
 - Email verification and single-use password reset links
+- Local development shows the verification link in the API terminal because no mailer is configured
+- Full account deletion from Settings with password confirmation
 - Shared group and notification refresh every 10 seconds while the app is visible
 - Payment requests for GCash, Maya, PayPal, bank transfer and cash
 - Installable PWA shell with offline app caching
@@ -144,6 +146,12 @@ Use Clear my data in Settings to discard private device edits before signing in.
 Shared groups stay because every member owns them. Removing a member keeps their
 historical balances visible on Balances; they show as a former member and can be
 restored.
+
+Delete account in Settings removes the sign-in, profile, private state,
+notifications and payment intents after confirming the password and typing
+DELETE. Shared groups stay for other members. A group created by the deleted
+account passes to another active member, or is deleted when no one else belongs
+to it.
 
 Receipts are stored as data URLs. Each image is capped at 300 KB and total
 receipt storage is capped at 2 MB. A visible banner warns when device storage
