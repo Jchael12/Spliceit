@@ -227,6 +227,129 @@ textarea {
   padding-right: 3.5rem;
 }
 
+/* Login atmosphere: drifting doodle faces behind the paper card. */
+.login-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.login-avatar {
+  position: absolute;
+  display: block;
+  opacity: 0.22;
+  filter: saturate(0.75);
+  transform-origin: center;
+  animation: login-drift var(--login-duration, 20s) ease-in-out infinite
+    alternate;
+  animation-delay: var(--login-delay, 0s);
+}
+
+.login-avatar:nth-child(3n) {
+  opacity: 0.15;
+}
+
+.login-avatar:nth-child(4n) {
+  opacity: 0.28;
+}
+
+@keyframes login-drift {
+  from {
+    transform: translate3d(0, 0, 0) rotate(-4deg) scale(1);
+  }
+  to {
+    transform: translate3d(12px, -26px, 0) rotate(5deg) scale(1.06);
+  }
+}
+
+@media (max-width: 640px) {
+  .login-avatar {
+    opacity: 0.15;
+  }
+
+  .login-avatar:nth-child(n + 11) {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-avatar {
+    animation: none;
+  }
+}
+
+/* Sign-in and registration fields get different paper tints. */
+.auth-fields {
+  padding: 14px;
+  border: 2px dashed;
+  border-radius: 14px;
+}
+
+.auth-fields__legend {
+  margin: 0;
+  font-family: var(--plop-font-letter);
+  font-size: 12px;
+  font-style: italic;
+  font-weight: var(--plop-weight-letter);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--plop-ink-text);
+}
+
+.auth-fields--signin {
+  border-color: color-mix(in srgb, var(--plop-periwinkle) 70%, var(--plop-ink));
+  background: color-mix(
+    in srgb,
+    var(--plop-periwinkle) 10%,
+    var(--plop-paper)
+  );
+}
+
+.auth-fields--signin .TextField_box {
+  background: color-mix(
+    in srgb,
+    var(--plop-periwinkle) 18%,
+    var(--plop-paper)
+  );
+}
+
+.auth-fields--register {
+  border-color: color-mix(in srgb, var(--plop-mint) 70%, var(--plop-ink));
+  background: color-mix(in srgb, var(--plop-mint) 12%, var(--plop-paper));
+}
+
+.auth-fields--register .TextField_box {
+  background: color-mix(in srgb, var(--plop-mint) 20%, var(--plop-paper));
+}
+
+/* Full-screen paper loader while the account request is in flight. */
+.login-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--plop-bg) 68%, transparent);
+  backdrop-filter: blur(6px);
+  animation: login-fade 0.18s ease-out;
+}
+
+.login-loading > * {
+  width: min(22rem, 100%);
+}
+
+@keyframes login-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 /* Lift toasts above the mobile navigation bar and its safe area. */
 @media (max-width: 1023px) {
   .Toast_zone {

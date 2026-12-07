@@ -104,9 +104,6 @@ export default function ExpenseDetail() {
 
   const receiptUrl = safeReceiptUrl(expense.receipt?.dataUrl);
   const expenseTotal = getExpenseTotal(expense);
-  const baseAmount = Number(expense.amount) || 0;
-  const tax = Number(expense.tax) || 0;
-  const tip = Number(expense.tip) || 0;
   const payer = getUser(expense.paidBy);
   const shares = getExpenseShares(expense);
   const yourShare =
@@ -356,26 +353,6 @@ export default function ExpenseDetail() {
                 <span className="paper-soft">Paid by {payer?.name ?? "someone"}</span>
                 <strong className="paper-ink">{money(expenseTotal)}</strong>
               </div>
-              {tax > 0 || tip > 0 ? (
-                <>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="paper-soft">Base amount</span>
-                    <strong className="paper-ink">{money(baseAmount)}</strong>
-                  </div>
-                  {tax > 0 ? (
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="paper-soft">Tax</span>
-                      <strong className="paper-ink">{money(tax)}</strong>
-                    </div>
-                  ) : null}
-                  {tip > 0 ? (
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="paper-soft">Tip</span>
-                      <strong className="paper-ink">{money(tip)}</strong>
-                    </div>
-                  ) : null}
-                </>
-              ) : null}
               <div className="flex items-center justify-between gap-3">
                 <span className="paper-soft">Assigned to participants</span>
                 <strong className="paper-ink">{money(sharesTotal)}</strong>

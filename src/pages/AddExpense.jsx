@@ -114,8 +114,6 @@ export default function AddExpense() {
   const [amount, setAmount] = useState(
     existing ? String(existing.amount) : "",
   );
-  const [tax, setTax] = useState(String(existing?.tax ?? 0));
-  const [tip, setTip] = useState(String(existing?.tip ?? 0));
   const [date, setDate] = useState(existing?.date ?? todayISO());
   const [recurrence, setRecurrence] = useState(
     existing?.recurrence ?? "none",
@@ -163,13 +161,11 @@ export default function AddExpense() {
   }));
 
   const parsedAmount = round2(parseAmount(amount));
-  const parsedTax = round2(parseAmount(tax));
-  const parsedTip = round2(parseAmount(tip));
   const billTotal = round2(
     getExpenseTotal({
       amount: parsedAmount,
-      tax: parsedTax,
-      tip: parsedTip,
+      tax: 0,
+      tip: 0,
       receipt,
       recurrence,
     }),
@@ -191,8 +187,8 @@ export default function AddExpense() {
 
   const draftExpense = {
     amount: parsedAmount,
-    tax: parsedTax,
-    tip: parsedTip,
+    tax: 0,
+    tip: 0,
     recurrence,
     receipt,
     splitType,
@@ -453,12 +449,6 @@ export default function AddExpense() {
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       nextErrors.amount = "Enter an amount greater than zero.";
     }
-    if (parsedTax < 0) {
-      nextErrors.tax = "Tax cannot be negative.";
-    }
-    if (parsedTip < 0) {
-      nextErrors.tip = "Tip cannot be negative.";
-    }
     if (!paidBy) {
       nextErrors.paidBy = "Choose who paid.";
     }
@@ -489,8 +479,8 @@ export default function AddExpense() {
       groupId,
       title,
       amount: parsedAmount,
-      tax: parsedTax,
-      tip: parsedTip,
+      tax: 0,
+      tip: 0,
       category,
       date,
       recurrence,
@@ -593,34 +583,6 @@ export default function AddExpense() {
                 placeholder="0.00"
                 error={errors.amount}
                 required
-              />
-              <TextField
-                label="Tax"
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={tax}
-                onChange={(event) => {
-                  setTax(event.target.value);
-                  clearErrors();
-                }}
-                placeholder="0.00"
-                error={errors.tax}
-              />
-              <TextField
-                label="Tip"
-                type="number"
-                min="0"
-                step="0.01"
-                inputMode="decimal"
-                value={tip}
-                onChange={(event) => {
-                  setTip(event.target.value);
-                  clearErrors();
-                }}
-                placeholder="0.00"
-                error={errors.tip}
               />
               <TextField
                 label="Date"
@@ -835,14 +797,6 @@ export default function AddExpense() {
               <div className="flex items-center justify-between gap-3">
                 <span className="paper-soft">Base amount</span>
                 <strong className="paper-ink">{money(parsedAmount)}</strong>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="paper-soft">Tax</span>
-                <strong className="paper-ink">{money(parsedTax)}</strong>
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="paper-soft">Tip</span>
-                <strong className="paper-ink">{money(parsedTip)}</strong>
               </div>
               <div className="flex items-end justify-between gap-3 pt-1">
                 <span className="paper-soft text-[13px]">Bill total</span>

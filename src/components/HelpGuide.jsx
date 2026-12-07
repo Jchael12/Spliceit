@@ -56,7 +56,7 @@ const STEPS = [
     bullets: [
       "Choose who paid and who is included in the split.",
       "Split equally, by exact amounts, by percentage, or by weighted shares.",
-      "Add tax, tip, recurring bills, or a receipt photo when the bill needs it.",
+      "Add recurring bills or a receipt photo when the bill needs it.",
       "Add a note, then comment on the bill when questions come up.",
     ],
   },

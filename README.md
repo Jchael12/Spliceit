@@ -103,7 +103,7 @@ page to finish loading, then check the menu again.
 - First-run Help guide, plus reusable Help buttons on desktop and mobile
 - Groups with members, expenses, balances, settlements, activity and member management
 - Expenses with equal, exact amount, percentage and weighted share splits
-- Tax, tip, recurring bills and client-side receipt photos on expenses
+- Recurring bills and client-side receipt photos on expenses
 - Comments with edit and delete
 - Shared cloud groups with six-character join codes and registered-account members
 - Settlements that simplify debts and update balances immediately

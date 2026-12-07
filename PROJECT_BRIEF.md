@@ -48,7 +48,7 @@ Notes:
 - Shared groups: create, edit, delete, add registered member, remove member, restore member, join by code.
 - Expenses: create, edit, delete, comments, edit comment, delete comment.
 - Splits: equal, exact amount, percentage, weighted shares.
-- Extras: tax, tip, recurrence, client-side receipt photos.
+- Extras: recurrence, client-side receipt photos.
 - Balances: derived from expenses and settlements; suggested transfers simplify debt.
 - Settlements: create, edit, delete; balances update immediately.
 - Notifications: structured types, targeted filter, unread tabs, mark read, mark all read.
