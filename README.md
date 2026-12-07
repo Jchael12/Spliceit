@@ -1,4 +1,4 @@
-# SplitInk
+# Spliceit
 
 A responsive, mobile-first bill-splitting app. SplitInk keeps groups, shared
 expenses, balances, settlements and activity in one paper-themed workspace.
