@@ -114,6 +114,7 @@ page to finish loading, then check the menu again.
 - Settings for profile, notification preferences, theme and paper surface
 - Required accounts with private state sync and shared group sync across devices
 - Email verification and single-use password reset links
+- Sign-in and registration pages with drifting avatar backdrop, distinct field tints per form, and a paper loader while the account request runs
 - Local development shows the verification link in the API terminal because no mailer is configured
 - Full account deletion from Settings with password confirmation
 - Shared group and notification refresh every 10 seconds while the app is visible

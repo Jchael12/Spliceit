@@ -38,6 +38,7 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 Notes:
 
 - Project modal wrapper uses PlopUI `Sheet`; `@plop-ui/react` has no `Modal` export.
+- Login page uses PlopUI `Avatar` faces as a drifting backdrop, a `Loader` card while a request runs, and separate periwinkle (sign-in) and mint (registration) field tints.
 - No ORM or payment SDK. Supabase JS is not required; the API uses REST with `fetch`.
 - API and Vite bind `0.0.0.0` for phone access over LAN.
 
