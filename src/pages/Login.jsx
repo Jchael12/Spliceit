@@ -13,7 +13,7 @@ import {
   TextField,
   toast,
 } from "@plop-ui/react";
-import { useApp } from "../context/AppContext";
+import { DIRTY_MESSAGE, useApp } from "../context/AppContext";
 
 const FALLBACK_ERROR = "Could not continue. Try again.";
 
@@ -86,6 +86,7 @@ export default function Login() {
     register,
     resendVerification,
     verifyEmail,
+    discardLocalChanges,
     requestPasswordReset,
     resetPassword,
   } = useApp();
@@ -371,6 +372,22 @@ export default function Login() {
     }
   };
 
+  const handleDiscardLocalChanges = () => {
+    const confirmed = window.confirm(
+      "Discard all unsynced changes on this device?\n\nThis cannot be undone. The local edits will not be uploaded.",
+    );
+    if (!confirmed) return;
+    discardLocalChanges();
+    setSubmitError(null);
+    setDevVerifyUrl("");
+    setNeedsVerification(false);
+    setNoticeTitle("Local changes discarded");
+    setNotice(
+      "Unsynced changes on this device were removed. You can create an account or sign in now.",
+    );
+    toast.success("Local changes discarded");
+  };
+
   const shownError =
     submitError ?? (auth?.status === "error" ? auth?.error : null);
 
@@ -422,6 +439,19 @@ export default function Login() {
           >
             {shownError}
           </Callout>
+        ) : null}
+
+        {shownError === DIRTY_MESSAGE ? (
+          <div className="mt-3">
+            <Button
+              type="button"
+              variant="mustard"
+              size="sm"
+              onClick={handleDiscardLocalChanges}
+            >
+              Discard local changes on this device
+            </Button>
+          </div>
         ) : null}
 
         {recoveryStep ? (

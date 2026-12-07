@@ -31,8 +31,8 @@ const STATE_KEY = "splitink.state.v3";
 const DIRTY_KEY = "splitink.sync.dirty";
 const GROUP_DIRTY_KEY = "splitink.sync.groups.dirty";
 const NOTIFICATIONS_SINCE_KEY = "splitink.notifications.since.";
-const DIRTY_MESSAGE =
-  "This device has unsynced changes. Open account and sync before switching devices.";
+export const DIRTY_MESSAGE =
+  "This device has unsynced changes. Sign in and sync, or discard the local changes to continue.";
 const STATE_VERSION = 3;
 const STORED_ARRAYS = [
   "groups",
@@ -1141,6 +1141,15 @@ export function AppProvider({ children }) {
     },
     [logout],
   );
+
+  const discardLocalChanges = useCallback(() => {
+    logout();
+    try {
+      window.localStorage.removeItem(STATE_KEY);
+    } catch {
+      // In-memory reset still works when storage is unavailable.
+    }
+  }, [logout]);
 
   const retryAuth = useCallback(() => {
     setAuth((previous) => ({
@@ -2320,6 +2329,7 @@ export function AppProvider({ children }) {
       resetPassword,
       logout,
       deleteAccount,
+      discardLocalChanges,
       retryAuth,
       syncNow,
       markNotificationRead,
@@ -2348,6 +2358,7 @@ export function AppProvider({ children }) {
       deleteExpense,
       deleteGroup,
       deleteSettlement,
+      discardLocalChanges,
       dismissUndo,
       expenses,
       getUser,
