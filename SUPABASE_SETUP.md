@@ -82,7 +82,7 @@ In Vercel project **Settings > Environment Variables**, add:
 | `SUPABASE_SERVICE_ROLE_KEY` | secret key or legacy service_role key from step 1 |
 | `PAYMENT_WEBHOOK_SECRET` | Long random string, 32+ characters |
 | `APP_URL` | Public app URL, no trailing slash, for example `https://spliceit-app.vercel.app` |
-| `CORS_ORIGINS` | Optional comma-separated extra browser origins. The app URL, localhost and private LAN origins are allowed by default. |
+| `CORS_ORIGINS` | Optional comma-separated extra browser origins. The app URL and localhost are allowed by default. Private LAN origins are allowed only outside production. |
 | `BREVO_API_KEY` | Optional. Brevo **API key** (not SMTP key). Enables the Brevo HTTP mailer. |
 | `BREVO_SENDER_EMAIL` | Optional. A sender verified in Brevo. Required with `BREVO_API_KEY`. |
 | `BREVO_SENDER_NAME` | Optional sender name. Defaults to `SplitInk`. |
@@ -186,9 +186,11 @@ Current protections:
   `/login` removes that fragment immediately and does not store those tokens.
 - Group members receive display names only. Sign-in email stays private to its
   owner.
-- API CORS is an allowlist: the app URL, localhost, and private LAN origins.
-  Add custom domains through `CORS_ORIGINS`.
+- API CORS is an allowlist: the app URL and localhost, plus private LAN
+  origins outside production. Add custom domains through `CORS_ORIGINS`.
 - Login, registration, resend, and join-by-code have a basic per-IP throttle.
+  The address comes from `x-real-ip`, or the last `x-forwarded-for` hop, so a
+  caller cannot rotate the key with a forged header.
 - Upstream 5xx error text is not forwarded to clients.
 - Vercel sends `X-Frame-Options: DENY`, a frame-blocking CSP, HSTS, a strict
   referrer policy, and disables camera, microphone, geolocation and payment

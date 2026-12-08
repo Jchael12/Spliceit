@@ -16,7 +16,7 @@ Every amount is Philippine peso (PHP). Other currencies are not supported.
 - `npm test`: 27/27 passing.
 - `npm run build`: passing.
 - API, auth, state sync, signed webhook, and payment intent smoke tests passed.
-- Security audit completed: receipt XSS blocked, strict CSP, no-store API responses, bounded inputs, throttled member lookup and faster shared sync.
+- Security audit completed: receipt XSS blocked, strict CSP, no-store API responses, bounded inputs, throttled member lookup, trusted-proxy rate-limit keys, production-only CORS LAN origins, and faster shared sync.
 
 ## Stack
 

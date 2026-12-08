@@ -79,7 +79,11 @@ function corsHeaders(req) {
   const headers = { ...CORS_BASE_HEADERS };
   const origin = String(req?.headers?.origin || '').replace(/\/+$/, '');
   if (origin) headers.Vary = 'Origin';
-  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalNetworkOrigin(origin))) {
+  if (
+    origin &&
+    (ALLOWED_ORIGINS.has(origin) ||
+      (!IS_PRODUCTION && isLocalNetworkOrigin(origin)))
+  ) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -93,7 +97,11 @@ function applyCors(req, res) {
 
 function appOrigin(req) {
   const origin = String(req?.headers?.origin || '').replace(/\/+$/, '');
-  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalNetworkOrigin(origin))) {
+  if (
+    origin &&
+    (ALLOWED_ORIGINS.has(origin) ||
+      (!IS_PRODUCTION && isLocalNetworkOrigin(origin)))
+  ) {
     return origin;
   }
   return String(process.env.APP_URL || 'http://localhost:5173').replace(/\/+$/, '');
@@ -105,9 +113,25 @@ function makeVerificationUrl(req, token) {
 
 const RATE_BUCKETS = new Map();
 
-function throttle(req, key, limit, windowMs) {
+/**
+ * Client address for rate limiting. `x-real-ip` is set by a trusted proxy. A
+ * forwarded chain is read from the end, because earlier entries may come from
+ * the caller.
+ */
+function clientIp(req) {
+  const real = String(req?.headers?.['x-real-ip'] || '').trim();
+  if (real) return real;
   const forwarded = String(req?.headers?.['x-forwarded-for'] || '');
-  const ip = forwarded.split(',')[0].trim() || req?.socket?.remoteAddress || 'unknown';
+  const hops = forwarded
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (hops.length) return hops[hops.length - 1];
+  return req?.socket?.remoteAddress || 'unknown';
+}
+
+function throttle(req, key, limit, windowMs) {
+  const ip = clientIp(req);
   const bucketKey = `${key}:${ip}`;
   const now = Date.now();
   let bucket = RATE_BUCKETS.get(bucketKey);

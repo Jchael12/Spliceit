@@ -24,6 +24,9 @@ const BREVO_API_KEY = process.env.BREVO_API_KEY || "";
 const BREVO_SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || "";
 const BREVO_SENDER_NAME = process.env.BREVO_SENDER_NAME || "SplitInk";
 const MAX_BODY_BYTES = Math.min(BODY_LIMIT_BYTES, 4 * 1024 * 1024);
+const IS_PRODUCTION =
+  process.env.NODE_ENV === "production" ||
+  process.env.VERCEL_ENV === "production";
 
 const CORS_BASE_HEADERS = {
   "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
@@ -64,7 +67,11 @@ function corsHeaders(req) {
   const headers = { ...CORS_BASE_HEADERS };
   const origin = String(req?.headers?.origin || "").replace(/\/+$/, "");
   if (origin) headers.Vary = "Origin";
-  if (origin && (ALLOWED_ORIGINS.has(origin) || isLocalNetworkOrigin(origin))) {
+  if (
+    origin &&
+    (ALLOWED_ORIGINS.has(origin) ||
+      (!IS_PRODUCTION && isLocalNetworkOrigin(origin)))
+  ) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
@@ -78,9 +85,24 @@ function applyCors(req, res) {
 
 const RATE_BUCKETS = new Map();
 
-function throttle(req, key, limit, windowMs) {
+/**
+ * Client address for rate limiting. `x-real-ip` is set by the platform and
+ * cannot be forged. A forwarded chain is read from the end, because earlier
+ * entries may come from the caller.
+ */
+function clientIp(req) {
+  const real = String(req?.headers?.["x-real-ip"] || "").trim();
+  if (real) return real;
   const forwarded = String(req?.headers?.["x-forwarded-for"] || "");
-  const ip = forwarded.split(",")[0].trim() || "unknown";
+  const hops = forwarded
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  return hops.length ? hops[hops.length - 1] : "unknown";
+}
+
+function throttle(req, key, limit, windowMs) {
+  const ip = clientIp(req);
   const bucketKey = `${key}:${ip}`;
   const now = Date.now();
   let bucket = RATE_BUCKETS.get(bucketKey);
