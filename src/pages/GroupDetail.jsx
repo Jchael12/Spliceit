@@ -36,6 +36,7 @@ import {
   getGroupTotal,
   getSuggestedTransfers,
 } from "../lib/balances";
+import { hasFinePointer } from "../lib/device";
 import { formatDate, formatLongDate, relativeTime } from "../lib/format";
 import PageHeader from "../components/ui/PageHeader";
 import PaymentSheet from "../components/PaymentSheet";
@@ -839,7 +840,7 @@ function ManageMembersModal({
             value={userId}
             onValueChange={setUserId}
             placeholder={options.length ? "Choose someone" : "No one else to add"}
-            searchable
+            searchable={hasFinePointer()}
             disabled={!options.length}
           />
           <div>

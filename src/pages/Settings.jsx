@@ -71,6 +71,26 @@ export default function Settings() {
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const [systemAlerts, setSystemAlerts] = useState(() =>
+    typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+  );
+
+  const requestSystemAlerts = async () => {
+    if (typeof Notification === "undefined") {
+      toast.error("This browser does not support system notifications.");
+      return;
+    }
+    try {
+      const permission = await Notification.requestPermission();
+      setSystemAlerts(permission);
+      if (permission === "granted") toast.success("System notifications on");
+      else if (permission === "denied") {
+        toast.error("Blocked. Allow notifications in browser site settings.");
+      }
+    } catch {
+      toast.error("Could not ask for notification permission.");
+    }
+  };
 
   useEffect(() => {
     setForm(formFromProfile(profile));
@@ -313,8 +333,8 @@ export default function Settings() {
               </Heading>
             </div>
             <p className="paper-soft mt-1 text-[13px]">
-              These preferences are saved to your account. Nothing is emailed
-              or pushed.
+              These preferences are saved to your account. In-app alerts arrive
+              while the app is open.
             </p>
 
             <div className="mt-4 grid gap-4">
@@ -365,6 +385,34 @@ export default function Settings() {
                 <p className="paper-soft mt-1 pl-1 text-[12px] leading-snug">
                   A gentle Sunday recap of open balances.
                 </p>
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="paper-ink text-[14px] font-bold">
+                      System notifications
+                    </p>
+                    <p className="paper-soft text-[12px] leading-snug">
+                      Pop up outside the tab when the app is in the background.
+                    </p>
+                  </div>
+                  {systemAlerts === "granted" ? (
+                    <Tag tone="mint">On</Tag>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="mustard"
+                      size="sm"
+                      onClick={requestSystemAlerts}
+                      disabled={
+                        systemAlerts === "unsupported" ||
+                        systemAlerts === "denied"
+                      }
+                    >
+                      {systemAlerts === "denied" ? "Blocked" : "Enable"}
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           </Sheet>

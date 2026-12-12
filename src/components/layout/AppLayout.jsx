@@ -14,6 +14,7 @@ import { Avatar, Count, IconButton } from "@plop-ui/react";
 import { useApp } from "../../context/AppContext";
 import AccountSheet from "../AccountSheet";
 import HelpGuide from "../HelpGuide";
+import NotificationAlerts from "../NotificationAlerts";
 import UndoBar from "../ui/UndoBar";
 import Logo from "./Logo";
 
@@ -242,6 +243,7 @@ export default function AppLayout() {
       </nav>
 
       <UndoBar />
+      <NotificationAlerts />
       <AccountSheet open={accountOpen} onClose={() => setAccountOpen(false)} />
       <HelpGuide open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>

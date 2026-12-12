@@ -831,8 +831,8 @@ async function listProfilesForUser(user) {
   );
   return Array.isArray(rows)
     ? rows.map((row) =>
-        row.id === user.id ? row : { id: row.id, name: row.name },
-      )
+      row.id === user.id ? row : { id: row.id, name: row.name },
+    )
     : [];
 }
 

@@ -109,12 +109,12 @@ const readNotificationsSince = (userId) => {
   }
 };
 
-const markNotificationsReset = (userId) => {
+const markNotificationsReset = (userId, since) => {
   if (!userId) return;
   try {
     window.localStorage.setItem(
       `${NOTIFICATIONS_SINCE_KEY}${userId}`,
-      new Date().toISOString(),
+      since || new Date().toISOString(),
     );
   } catch {
     // Activity-derived notifications still work without storage.
@@ -480,9 +480,15 @@ export function AppProvider({ children }) {
   useEffect(() => {
     if (!currentUserId || auth.mode !== "cloud") return;
     if (!readNotificationsSince(currentUserId)) {
-      markNotificationsReset(currentUserId);
+      // Baseline on the newest server activity, not the device clock, so a
+      // skewed phone does not drop notifications or replay old ones.
+      const newest = activity.reduce((latest, entry) => {
+        const date = typeof entry?.date === "string" ? entry.date : "";
+        return date > latest ? date : latest;
+      }, "");
+      markNotificationsReset(currentUserId, newest || new Date().toISOString());
     }
-  }, [auth.mode, currentUserId]);
+  }, [activity, auth.mode, currentUserId]);
 
   /** Shared activity is the source of truth for other members' notifications. */
   useEffect(() => {
@@ -490,11 +496,18 @@ export function AppProvider({ children }) {
     const since = readNotificationsSince(currentUserId);
     const additions = [];
 
+    const wantsType = (type) => {
+      if (type === "expense") return profile.notifyExpenses !== false;
+      if (type === "comment") return profile.notifyComments !== false;
+      if (type === "settlement") return profile.notifySettlements !== false;
+      return true;
+    };
+
     for (const entry of activity) {
       if (!entry || entry.userId === currentUserId) continue;
       if (since && entry.date && entry.date <= since) continue;
       const notification = notificationForActivity(entry);
-      if (!notification) continue;
+      if (!notification || !wantsType(notification.type)) continue;
       additions.push({
         ...notification,
         date: notification.date ?? new Date().toISOString(),
@@ -512,7 +525,13 @@ export function AppProvider({ children }) {
       );
       return fresh.length ? [...fresh, ...previous] : previous;
     });
-  }, [activity, currentUserId]);
+  }, [
+    activity,
+    currentUserId,
+    profile.notifyComments,
+    profile.notifyExpenses,
+    profile.notifySettlements,
+  ]);
 
   const money = useCallback(
     (value, options) => formatMoney(value, profile.currency, options),
@@ -614,6 +633,29 @@ export function AppProvider({ children }) {
     groupPullPromiseRef.current = request;
     try {
       const data = await request;
+
+      // A pull can resolve after the user added or edited an expense. The
+      // server copy is older than the local doc in that window, so applying it
+      // would delete the new bill. Wait for the push to land instead.
+      const snapshot = latestGroupDocsRef.current;
+      const localDocs = buildGroupDocs(
+        snapshot.groups,
+        snapshot.expenses,
+        snapshot.settlements,
+        snapshot.activity,
+      );
+      const localIds = new Set(localDocs.map((doc) => doc.group.id));
+      const hasPendingLocal =
+        localDocs.some(
+          (doc) =>
+            groupFingerprintsRef.current.get(doc.group.id) !==
+            JSON.stringify(doc),
+        ) ||
+        Array.from(groupFingerprintsRef.current.keys()).some(
+          (id) => !localIds.has(id),
+        );
+      if (hasPendingLocal) return data;
+
       applyGroupDocs(data.groups, data.users, data.profile);
       return data;
     } finally {
@@ -966,7 +1008,7 @@ export function AppProvider({ children }) {
     settlements,
   ]);
 
-  // Pull shared groups on focus and while the app is visible. A 10 second
+  // Pull shared groups on focus and while the app is visible. A 5 second
   // cadence keeps notifications close to real time without hammering Supabase.
   useEffect(() => {
     if (auth.mode !== "cloud" || auth.status !== "ready" || !getToken()) {
@@ -976,7 +1018,8 @@ export function AppProvider({ children }) {
 
     const refresh = () => {
       if (!active) return;
-      if (document.visibilityState === "hidden") return;
+      // Keep pulling while the tab is hidden so background notifications can
+      // still arrive. Browsers throttle timers on their own.
       pullGroups().catch(() => {
         // Shared refresh is optional; local state still works offline.
       });
@@ -986,7 +1029,7 @@ export function AppProvider({ children }) {
       if (document.visibilityState === "visible") refresh();
     };
 
-    const timer = window.setInterval(refresh, 10000);
+    const timer = window.setInterval(refresh, 5000);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
     document.addEventListener("visibilitychange", onVisibilityChange);

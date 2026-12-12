@@ -10,6 +10,7 @@ import {
 } from "@plop-ui/react";
 import { Plus } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { hasFinePointer } from "../lib/device";
 import Modal from "./ui/Modal";
 
 const EMOJI_OPTIONS = [
@@ -48,9 +49,7 @@ export default function CreateGroupModal({ open, onClose, group }) {
   const [error, setError] = useState("");
 
   const editing = Boolean(group);
-  const shouldFocusName =
-    typeof window !== "undefined" &&
-    Boolean(window.matchMedia?.("(pointer: fine)").matches);
+  const shouldFocusName = hasFinePointer();
 
   useEffect(() => {
     if (!open) return;
@@ -187,7 +186,7 @@ export default function CreateGroupModal({ open, onClose, group }) {
             onValueChange={setMemberIds}
             placeholder="Pick people to add"
             hint="You are added automatically. They can open the group right away."
-            searchable
+            searchable={hasFinePointer()}
             searchLabel="Search people"
           />
         )}
