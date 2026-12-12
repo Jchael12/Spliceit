@@ -227,8 +227,8 @@ textarea {
   padding-right: 3.5rem;
 }
 
-/* Login atmosphere: drifting doodle faces behind the paper card. */
-.login-backdrop {
+/* Drifting doodle faces behind the login card and the account loader. */
+.avatar-backdrop {
   position: absolute;
   inset: 0;
   z-index: 0;
@@ -236,26 +236,39 @@ textarea {
   pointer-events: none;
 }
 
-.login-avatar {
+.avatar-backdrop__item {
   position: absolute;
   display: block;
   opacity: 0.22;
   filter: saturate(0.75);
   transform-origin: center;
-  animation: login-drift var(--login-duration, 20s) ease-in-out infinite
+  animation: avatar-drift var(--avatar-duration, 20s) ease-in-out infinite
     alternate;
-  animation-delay: var(--login-delay, 0s);
+  animation-delay: var(--avatar-delay, 0s);
 }
 
-.login-avatar:nth-child(3n) {
+.avatar-backdrop__item:nth-child(3n) {
   opacity: 0.15;
 }
 
-.login-avatar:nth-child(4n) {
+.avatar-backdrop__item:nth-child(4n) {
   opacity: 0.28;
 }
 
-@keyframes login-drift {
+/* Keep the faces quiet on dark paper. */
+[data-plop-theme="dark"] .avatar-backdrop__item {
+  opacity: 0.16;
+  filter: saturate(0.6) brightness(1.05);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-plop-theme="light"]) .avatar-backdrop__item {
+    opacity: 0.16;
+    filter: saturate(0.6) brightness(1.05);
+  }
+}
+
+@keyframes avatar-drift {
   from {
     transform: translate3d(0, 0, 0) rotate(-4deg) scale(1);
   }
@@ -265,17 +278,17 @@ textarea {
 }
 
 @media (max-width: 640px) {
-  .login-avatar {
+  .avatar-backdrop__item {
     opacity: 0.15;
   }
 
-  .login-avatar:nth-child(n + 11) {
+  .avatar-backdrop__item:nth-child(n + 11) {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-avatar {
+  .avatar-backdrop__item {
     animation: none;
   }
 }

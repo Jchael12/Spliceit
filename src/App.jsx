@@ -6,9 +6,10 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
-import { Button, PlopProvider } from "@plop-ui/react";
+import { Button, Loader, PlopProvider } from "@plop-ui/react";
 import { useApp } from "./context/AppContext";
 import AppLayout from "./components/layout/AppLayout";
+import AvatarBackdrop from "./components/AvatarBackdrop";
 import Dashboard from "./pages/Dashboard";
 import Groups from "./pages/Groups";
 import GroupDetail from "./pages/GroupDetail";
@@ -32,9 +33,22 @@ function ScrollToTop() {
 
 function AccountLoading() {
   return (
-    <div className="grid min-h-screen place-items-center bg-[var(--plop-bg)] px-4">
-      <div className="paper-soft text-center text-[14px] font-bold" role="status">
-        Checking your account…
+    <div className="relative isolate grid min-h-[100dvh] place-items-center overflow-hidden bg-[var(--plop-bg)] px-4 py-10">
+      <AvatarBackdrop />
+      <div className="relative z-10 w-full max-w-sm">
+        <Loader
+          variant="card"
+          kind="buddy"
+          label="Checking your account…"
+          tips={[
+            "Finding your groups…",
+            "Counting the receipts…",
+            "Sharpening pencils…",
+            "Splitting the bill…",
+          ]}
+          paper="dots"
+          tape="mustard"
+        />
       </div>
     </div>
   );

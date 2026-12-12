@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Cloud, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
 import {
-  Avatar,
   Button,
   Callout,
   Heading,
@@ -15,49 +14,10 @@ import {
   TextField,
   toast,
 } from "@plop-ui/react";
+import AvatarBackdrop from "../components/AvatarBackdrop";
 import { DIRTY_MESSAGE, useApp } from "../context/AppContext";
 
 const FALLBACK_ERROR = "Could not continue. Try again.";
-
-const BACKDROP_AVATARS = [
-  { name: "Rosa", size: "lg", left: "3%", top: "7%", tilt: -8, duration: "17s", delay: "0s" },
-  { name: "Jun", size: "md", left: "16%", top: "68%", tilt: 5, duration: "21s", delay: "-4s" },
-  { name: "Ana", size: "sm", left: "28%", top: "18%", tilt: -3, duration: "19s", delay: "-8s" },
-  { name: "Mika", size: "xl", left: "38%", top: "76%", tilt: 7, duration: "24s", delay: "-2s" },
-  { name: "Paolo", size: "md", left: "48%", top: "5%", tilt: -6, duration: "18s", delay: "-6s" },
-  { name: "Liza", size: "sm", left: "57%", top: "42%", tilt: 4, duration: "22s", delay: "-11s" },
-  { name: "Nico", size: "lg", left: "66%", top: "14%", tilt: -5, duration: "20s", delay: "-3s" },
-  { name: "Bea", size: "md", left: "74%", top: "72%", tilt: 8, duration: "23s", delay: "-9s" },
-  { name: "Sam", size: "sm", left: "84%", top: "28%", tilt: -4, duration: "18s", delay: "-5s" },
-  { name: "Tala", size: "xl", left: "90%", top: "60%", tilt: 6, duration: "25s", delay: "-7s" },
-  { name: "Kiko", size: "md", left: "8%", top: "38%", tilt: 3, duration: "20s", delay: "-12s" },
-  { name: "Maya", size: "sm", left: "23%", top: "88%", tilt: -7, duration: "22s", delay: "-1s" },
-  { name: "Jose", size: "lg", left: "42%", top: "30%", tilt: 5, duration: "19s", delay: "-10s" },
-  { name: "Rina", size: "sm", left: "59%", top: "84%", tilt: -2, duration: "24s", delay: "-4s" },
-  { name: "Ella", size: "md", left: "79%", top: "4%", tilt: 7, duration: "21s", delay: "-8s" },
-  { name: "Miguel", size: "sm", left: "94%", top: "88%", tilt: -6, duration: "18s", delay: "-6s" },
-];
-
-function LoginBackdrop() {
-  return (
-    <div className="login-backdrop" aria-hidden="true">
-      {BACKDROP_AVATARS.map((avatar, index) => (
-        <span
-          key={`${avatar.name}-${index}`}
-          className="login-avatar"
-          style={{
-            left: avatar.left,
-            top: avatar.top,
-            "--login-duration": avatar.duration,
-            "--login-delay": avatar.delay,
-          }}
-        >
-          <Avatar name={avatar.name} size={avatar.size} tilt={avatar.tilt} />
-        </span>
-      ))}
-    </div>
-  );
-}
 
 function readError(value) {
   if (typeof value === "string" && value.trim()) return value;
@@ -435,7 +395,7 @@ export default function Login() {
 
   return (
     <div className="relative isolate flex min-h-screen justify-center overflow-hidden bg-[var(--plop-bg)] px-3 py-6 sm:items-center sm:px-6 sm:py-10">
-      <LoginBackdrop />
+      <AvatarBackdrop />
       <Sheet
         tape="mustard"
         className="relative z-10 w-full min-w-0 max-w-md self-start sm:self-auto"
