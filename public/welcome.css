@@ -1,5 +1,242 @@
 @import url("/legal.css");
 
+/* PlopUI palette subset so the doodle faces keep their in-app colors. */
+:root {
+  --plop-ink: #2848d8;
+  --plop-ink-text: #1c2e8c;
+  --plop-paper: #fffdf7;
+  --plop-tomato: #d2381e;
+  --plop-mustard: #f6c445;
+  --plop-bubblegum: #f6a9b8;
+  --plop-periwinkle: #a9b6ee;
+  --plop-mint: #9fd8b8;
+  --plop-shadow: rgba(18, 36, 120, 0.2);
+  --plop-radius-blob: 50% 46% 53% 48%;
+}
+
+body.home {
+  position: relative;
+  isolation: isolate;
+}
+
+.home main {
+  position: relative;
+  z-index: 1;
+  max-width: 980px;
+}
+
+/* Drifting doodle faces, same art and motion as the in-app backdrop. */
+.avatar-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.avatar-backdrop__item {
+  position: absolute;
+  display: block;
+  opacity: 0.22;
+  filter: saturate(0.75);
+  transform-origin: center;
+  animation: avatar-drift var(--avatar-duration, 20s) ease-in-out infinite
+    alternate;
+  animation-delay: var(--avatar-delay, 0s);
+  will-change: transform;
+}
+
+.avatar-backdrop__item:nth-child(3n) {
+  opacity: 0.15;
+}
+
+.avatar-backdrop__item:nth-child(4n) {
+  opacity: 0.28;
+}
+
+.Avatar_root {
+  --ab: var(--plop-periwinkle);
+  --as: 52px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--as);
+  height: var(--as);
+  border-radius: var(--plop-radius-blob);
+  background: var(--ab);
+  border: 2.5px solid var(--plop-ink);
+  box-shadow: 0 0 0 4px var(--plop-paper), 2px 4px 0 4px var(--plop-shadow);
+  transform: rotate(var(--tilt, 0deg));
+  vertical-align: middle;
+}
+
+.Avatar_root > svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.Avatar_sm {
+  --as: 36px;
+}
+
+.Avatar_lg {
+  --as: 76px;
+}
+
+.Avatar_xl {
+  --as: 86px;
+}
+
+.Avatar_blink {
+  transform-origin: center;
+  transform-box: fill-box;
+  animation: Avatar_blink 5s infinite;
+  animation-delay: var(--blink-delay, 0s);
+}
+
+@keyframes Avatar_blink {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes avatar-drift {
+  from {
+    transform: translate3d(0, 0, 0) rotate(-4deg) scale(1);
+  }
+  to {
+    transform: translate3d(12px, -26px, 0) rotate(5deg) scale(1.06);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .avatar-backdrop__item {
+    opacity: 0.16;
+    filter: saturate(0.6) brightness(1.05);
+  }
+}
+
+/* Tablet: smaller faces, wider card eats the middle of the screen. */
+@media (max-width: 1024px) {
+  body.home {
+    padding-left: 24px;
+    padding-right: 24px;
+  }
+
+  .avatar-backdrop .Avatar_sm {
+    --as: 32px;
+  }
+
+  .avatar-backdrop .Avatar_lg {
+    --as: 64px;
+  }
+
+  .avatar-backdrop .Avatar_xl {
+    --as: 72px;
+  }
+
+  /* Faces that would sit under the headline are dropped once the card fills
+     the screen. The survivors hug the page edges so the copy stays readable. */
+  .avatar-backdrop__item:nth-child(1),
+  .avatar-backdrop__item:nth-child(3),
+  .avatar-backdrop__item:nth-child(5),
+  .avatar-backdrop__item:nth-child(7),
+  .avatar-backdrop__item:nth-child(9),
+  .avatar-backdrop__item:nth-child(n + 11) {
+    display: none;
+  }
+
+  .avatar-backdrop__item:nth-child(2) {
+    left: -24px !important;
+    top: 14% !important;
+  }
+
+  .avatar-backdrop__item:nth-child(4) {
+    left: calc(100% - 34px) !important;
+    top: 34% !important;
+  }
+
+  .avatar-backdrop__item:nth-child(6) {
+    left: -24px !important;
+    top: 58% !important;
+  }
+
+  .avatar-backdrop__item:nth-child(8) {
+    left: calc(100% - 34px) !important;
+    top: 74% !important;
+  }
+
+  .avatar-backdrop__item:nth-child(10) {
+    left: -24px !important;
+    top: 88% !important;
+  }
+}
+
+/* Small tablet and large phone. */
+@media (max-width: 760px) {
+  .avatar-backdrop__item {
+    opacity: 0.12;
+  }
+
+  .avatar-backdrop .Avatar_root {
+    --as: 46px;
+  }
+
+  .avatar-backdrop .Avatar_sm {
+    --as: 28px;
+  }
+
+  .avatar-backdrop .Avatar_lg {
+    --as: 54px;
+  }
+
+  .avatar-backdrop .Avatar_xl {
+    --as: 60px;
+  }
+}
+
+/* Phone: fewer, lighter faces. The card fills the width here. */
+@media (max-width: 520px) {
+  body.home {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .avatar-backdrop__item {
+    opacity: 0.1;
+  }
+
+  .avatar-backdrop__item:nth-child(n + 7) {
+    display: none;
+  }
+
+  .avatar-backdrop .Avatar_root {
+    --as: 40px;
+  }
+
+  .avatar-backdrop .Avatar_lg {
+    --as: 46px;
+  }
+
+  .avatar-backdrop .Avatar_xl {
+    --as: 52px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-backdrop__item,
+  .Avatar_blink {
+    animation: none;
+  }
+}
+
 .home main {
   max-width: 980px;
 }
@@ -133,6 +370,14 @@ footer .copy {
 @media (max-width: 760px) {
   .grid {
     grid-template-columns: 1fr;
+  }
+
+  /* The card fills the width here, so drop its paper fill and let the
+     drifting faces read through the page instead of hiding behind it. */
+  .home main {
+    background: transparent;
+    box-shadow: none;
+    border-color: color-mix(in srgb, var(--line) 70%, transparent);
   }
 }
 
