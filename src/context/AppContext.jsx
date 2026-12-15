@@ -1122,6 +1122,24 @@ export function AppProvider({ children }) {
     [enterCloud],
   );
 
+  const startGoogleAuth = useCallback(async (origin) => {
+    if (readSyncDirty() || readGroupDirty()) throw new Error(DIRTY_MESSAGE);
+    const data = await api.oauthUrl(origin);
+    if (!data?.url) {
+      throw new Error("Google sign-in is not available right now.");
+    }
+    return data.url;
+  }, []);
+
+  const completeGoogleAuth = useCallback(
+    async (accessToken) => {
+      if (readSyncDirty() || readGroupDirty()) throw new Error(DIRTY_MESSAGE);
+      const data = await api.oauthSession(accessToken);
+      return enterCloud(data);
+    },
+    [enterCloud],
+  );
+
   const register = useCallback(
     async (email, password, name) => {
       if (readSyncDirty() || readGroupDirty()) throw new Error(DIRTY_MESSAGE);
@@ -2365,6 +2383,8 @@ export function AppProvider({ children }) {
       confirmPaymentIntent,
       auth,
       login,
+      startGoogleAuth,
+      completeGoogleAuth,
       register,
       resendVerification,
       verifyEmail,
@@ -2410,6 +2430,8 @@ export function AppProvider({ children }) {
       isForCurrentUser,
       joinGroupByCode,
       login,
+      completeGoogleAuth,
+      startGoogleAuth,
       logout,
       markAllNotificationsRead,
       markNotificationRead,

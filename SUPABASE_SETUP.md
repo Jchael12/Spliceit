@@ -32,16 +32,28 @@ If your tables already existed before shared groups, run the whole schema file a
 
 1. Open **Authentication > Providers**.
 2. Enable **Email**.
-3. Turn **Confirm email** **on**. New accounts stay locked until the emailed
+3. Enable **Google** for Gmail sign-in and account creation:
+   1. In the Google Cloud Console, create an **OAuth client ID** of type
+      **Web application**.
+   2. Add this **Authorized redirect URI**:
+      `https://<project-ref>.supabase.co/auth/v1/callback`.
+   3. Paste the client ID and client secret into **Authentication >
+      Providers > Google**, then save.
+   4. Google sign-in uses Supabase's implicit flow, so keep the URL
+      configuration below allow-listed. A first Google sign-in creates the
+      SplitInk account automatically; later sign-ins reuse it.
+4. Turn **Confirm email** **on**. New accounts stay locked until the emailed
    link is opened. The API also checks `email_confirmed_at`, so a project with
    confirmations off still cannot sign in before verification.
-4. Open **Authentication > URL Configuration**. Set **Site URL** to your app
+5. Open **Authentication > URL Configuration**. Set **Site URL** to your app
    URL, for example `https://spliceit-app.vercel.app`. Add these **Redirect
    URLs**:
    - `https://spliceit-app.vercel.app/login`
    - `https://spliceit-app.vercel.app/login?reset=1`
+   - `https://spliceit-app.vercel.app/login?oauth=1`
    - `http://localhost:5173/login`
-5. Set the password minimum to 8 characters. The API enforces 8 to 128
+   - `http://localhost:5173/login?oauth=1`
+6. Set the password minimum to 8 characters. The API enforces 8 to 128
    characters for new and reset passwords.
 
 The confirmation link returns to `/login?verified=1`, so the sign-in page can

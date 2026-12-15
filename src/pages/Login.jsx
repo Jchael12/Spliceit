@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Cloud, Eye, EyeOff, LockKeyhole, UserRound } from "lucide-react";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@plop-ui/react";
 import AvatarBackdrop from "../components/AvatarBackdrop";
 import { DIRTY_MESSAGE, useApp } from "../context/AppContext";
+import { readOAuthHash } from "../lib/oauth";
 
 const FALLBACK_ERROR = "Could not continue. Try again.";
 
@@ -79,12 +80,55 @@ function PasswordField({
   );
 }
 
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 48 48" className="h-5 w-5 shrink-0" aria-hidden="true">
+      <path
+        fill="#EA4335"
+        d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+      />
+      <path
+        fill="#4285F4"
+        d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.28-3.14.76-4.59l-7.97-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+      />
+      <path
+        fill="#34A853"
+        d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+      />
+    </svg>
+  );
+}
+
+function GoogleButton({ busy, disabled, onClick }) {
+  return (
+    <Button
+      type="button"
+      variant="plain"
+      size="lg"
+      className="w-full justify-center gap-3 border-2 border-ink bg-[var(--plop-paper)]"
+      loading={busy}
+      loadingLabel="Opening Google"
+      disabled={disabled}
+      onClick={onClick}
+      iconLeft={<GoogleMark />}
+    >
+      Continue with Google
+    </Button>
+  );
+}
+
 export default function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const {
     auth,
     login,
+    startGoogleAuth,
+    completeGoogleAuth,
     register,
     resendVerification,
     verifyEmail,
@@ -101,6 +145,7 @@ export default function Login() {
   const [devVerifyUrl, setDevVerifyUrl] = useState("");
   const [needsVerification, setNeedsVerification] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [resending, setResending] = useState(false);
   const [recoveryStep, setRecoveryStep] = useState(null);
   const [recoveryToken, setRecoveryToken] = useState("");
@@ -108,10 +153,44 @@ export default function Login() {
   const [recoveryBusy, setRecoveryBusy] = useState(false);
 
   const cloudReady = auth?.mode === "cloud" && auth?.status === "ready";
+  const oauthHandledRef = useRef(false);
 
   useEffect(() => {
     if (cloudReady) navigate("/", { replace: true });
   }, [cloudReady, navigate]);
+
+  useEffect(() => {
+    if (oauthHandledRef.current) return;
+    if (searchParams.get("oauth") !== "1") return;
+    oauthHandledRef.current = true;
+
+    const { accessToken, error } = readOAuthHash(window.location.hash);
+    // Drop the session tokens before they can reach history or a screenshot.
+    window.history.replaceState(null, "", "/login");
+
+    if (error) {
+      setSubmitError(`Google sign-in failed: ${error}`);
+      return;
+    }
+    if (!accessToken) {
+      setSubmitError("Google sign-in did not return a session. Try again.");
+      return;
+    }
+
+    setSubmitError(null);
+    setGoogleBusy(true);
+    completeGoogleAuth(accessToken)
+      .then(() => {
+        toast.success("Signed in with Google", { burst: true });
+        navigate("/", { replace: true });
+      })
+      .catch((problem) => {
+        setSubmitError(readError(problem));
+      })
+      .finally(() => {
+        setGoogleBusy(false);
+      });
+  }, [completeGoogleAuth, navigate, searchParams]);
 
   useEffect(() => {
     const token = searchParams.get("verify");
@@ -198,14 +277,31 @@ export default function Login() {
     if (verificationError) {
       const resetError =
         searchParams.get("reset") === "1" || hashType === "recovery";
+      const oauthError = searchParams.get("oauth") === "1";
       setSubmitError(
-        `${resetError ? "Reset link failed" : "Email verification failed"}: ${verificationError}`,
+        `${oauthError ? "Google sign-in failed" : resetError ? "Reset link failed" : "Email verification failed"}: ${verificationError}`,
       );
     }
   }, [searchParams]);
 
   const update = (key, value) => {
     setForm((previous) => ({ ...previous, [key]: value }));
+  };
+
+  const handleGoogle = async () => {
+    setSubmitError(null);
+    setNotice(null);
+    setDevVerifyUrl("");
+    setGoogleBusy(true);
+    try {
+      const url = await startGoogleAuth(window.location.origin);
+      // Leave the page without clearing the busy state. The browser is about
+      // to unload, and the callback effect picks the work back up.
+      window.location.assign(url);
+    } catch (error) {
+      setSubmitError(readError(error));
+      setGoogleBusy(false);
+    }
   };
 
   const handleSubmit = async (event) => {
@@ -559,6 +655,18 @@ export default function Login() {
               <TabPanel value="signin">
                 {mode === "signin" ? (
                   <div className="auth-fields auth-fields--signin grid gap-4">
+                    <div className="grid gap-3">
+                      <GoogleButton
+                        busy={googleBusy}
+                        disabled={busy || recoveryBusy}
+                        onClick={handleGoogle}
+                      />
+                      <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.08em] paper-soft">
+                        <span className="h-px flex-1 bg-[var(--plop-ink-soft)] opacity-30" />
+                        or use email
+                        <span className="h-px flex-1 bg-[var(--plop-ink-soft)] opacity-30" />
+                      </div>
+                    </div>
                     <p className="auth-fields__legend">Sign-in details</p>
                     <TextField
                       label="Email"
@@ -591,6 +699,16 @@ export default function Login() {
               <TabPanel value="register">
                 {mode === "register" ? (
                   <div className="auth-fields auth-fields--register grid gap-4">
+                    <div className="grid gap-3">
+                      <GoogleButton
+                        busy={googleBusy}
+                        disabled={busy || recoveryBusy}
+                        onClick={handleGoogle}
+                      />
+                      <p className="text-center text-[12px] leading-snug paper-soft">
+                        New here? Google creates your account on the first try.
+                      </p>
+                    </div>
                     <p className="auth-fields__legend">New account details</p>
                     <TextField
                       label="Name"
@@ -656,19 +774,21 @@ export default function Login() {
         )}
       </Sheet>
 
-      {busy || recoveryBusy ? (
+      {busy || recoveryBusy || googleBusy ? (
         <div className="login-loading">
           <Loader
             variant="card"
             kind="buddy"
             label={
-              recoveryStep === "reset"
-                ? "Saving your new password"
-                : recoveryStep === "request"
-                  ? "Sending the reset link"
-                  : mode === "signin"
-                    ? "Signing you in"
-                    : "Creating your account"
+              googleBusy
+                ? "Signing you in with Google"
+                : recoveryStep === "reset"
+                  ? "Saving your new password"
+                  : recoveryStep === "request"
+                    ? "Sending the reset link"
+                    : mode === "signin"
+                      ? "Signing you in"
+                      : "Creating your account"
             }
             tips={[
               "Checking the guest list…",

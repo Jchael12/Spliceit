@@ -1004,6 +1004,17 @@ async function requestHandler(req, res) {
       await handleLogin(req, res);
       return;
     }
+    if (
+      (pathname === '/api/auth/oauth/url' ||
+        pathname === '/api/auth/oauth/session') &&
+      (method === 'GET' || method === 'POST')
+    ) {
+      send(res, 503, {
+        error:
+          'Google sign-in needs the Supabase backend. Use the deployed app or point the dev server at Supabase.',
+      });
+      return;
+    }
     if (pathname === '/api/auth/resend' && method === 'POST') {
       await handleResendVerification(req, res);
       return;

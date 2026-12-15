@@ -73,6 +73,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  oauthUrl: (origin) =>
+    apiRequest(`/auth/oauth/url?origin=${encodeURIComponent(origin)}`),
+  oauthSession: (accessToken) =>
+    apiRequest("/auth/oauth/session", {
+      method: "POST",
+      body: JSON.stringify({ accessToken }),
+    }),
   resendVerification: (input) =>
     apiRequest("/auth/resend", {
       method: "POST",

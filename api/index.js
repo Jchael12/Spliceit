@@ -9,6 +9,10 @@ import {
   prepareState,
   validateState,
 } from "../server/lib.js";
+import {
+  buildGoogleAuthorizeUrl,
+  normalizeOrigin,
+} from "../server/oauth.js";
 
 // Supabase-backed implementation of the existing /api contract.
 // Service-role key stays here. Browser never sees it.
@@ -63,15 +67,20 @@ function isLocalNetworkOrigin(origin) {
   }
 }
 
+function isAllowedOrigin(origin) {
+  const clean = String(origin || "").replace(/\/+$/, "");
+  if (!clean) return false;
+  return (
+    ALLOWED_ORIGINS.has(clean) ||
+    (!IS_PRODUCTION && isLocalNetworkOrigin(clean))
+  );
+}
+
 function corsHeaders(req) {
   const headers = { ...CORS_BASE_HEADERS };
   const origin = String(req?.headers?.origin || "").replace(/\/+$/, "");
   if (origin) headers.Vary = "Origin";
-  if (
-    origin &&
-    (ALLOWED_ORIGINS.has(origin) ||
-      (!IS_PRODUCTION && isLocalNetworkOrigin(origin)))
-  ) {
+  if (isAllowedOrigin(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
   }
   return headers;
@@ -615,6 +624,7 @@ function publicUser(user) {
     email: user.email || "",
     name:
       user.user_metadata?.name ||
+      user.user_metadata?.full_name ||
       user.email?.split("@")[0] ||
       "Friend",
   };
@@ -784,6 +794,7 @@ async function ensureProfile(user) {
     id: user.id,
     name:
       user.user_metadata?.name ||
+      user.user_metadata?.full_name ||
       user.email?.split("@")[0] ||
       "Friend",
     email: normalizeEmail(user.email),
@@ -1126,6 +1137,24 @@ async function handleRegister(req, res) {
   });
 }
 
+async function buildSessionPayload(user, accessToken, profile) {
+  const resolvedProfile = profile || (await ensureProfile(user));
+  const state = prepareState(await readState(user.id));
+  state.profile = {
+    ...state.profile,
+    id: resolvedProfile.id,
+    name: resolvedProfile.name,
+    email: resolvedProfile.email,
+    currency: "PHP",
+  };
+  return {
+    token: accessToken,
+    user: publicUser(user),
+    profile: resolvedProfile,
+    state,
+  };
+}
+
 async function handleLogin(req, res) {
   throttle(req, "login", 15, 10 * 60 * 1000);
   const body = await readJson(req);
@@ -1155,20 +1184,62 @@ async function handleLogin(req, res) {
   }
 
   const profile = await ensureProfile(session.user);
-  const state = prepareState(await readState(session.user.id));
-  state.profile = {
-    ...state.profile,
-    id: profile.id,
-    name: profile.name,
-    email: profile.email,
-    currency: "PHP",
-  };
-  send(res, 200, {
-    token: session.access_token,
-    user: publicUser(session.user),
-    profile,
-    state,
-  });
+  send(
+    res,
+    200,
+    await buildSessionPayload(session.user, session.access_token, profile),
+  );
+}
+
+function requestOrigin(req) {
+  const url = new URL(req.url || "/", "http://localhost");
+  const requested = normalizeOrigin(url.searchParams.get("origin") || "");
+  if (!requested) return APP_URL;
+  if (!isAllowedOrigin(requested)) {
+    throw new HttpError(400, "Origin not allowed");
+  }
+  return requested;
+}
+
+async function handleOAuthUrl(req, res) {
+  throttle(req, "oauth-url", 30, 10 * 60 * 1000);
+  const origin = requestOrigin(req);
+  const redirectTo = `${origin}/login?oauth=1`;
+  let url;
+  try {
+    url = buildGoogleAuthorizeUrl({
+      supabaseUrl: SUPABASE_URL,
+      redirectTo,
+    });
+  } catch {
+    throw new HttpError(503, "Google sign-in is not configured");
+  }
+  send(res, 200, { url, redirectTo });
+}
+
+async function handleOAuthSession(req, res) {
+  throttle(req, "oauth-session", 30, 10 * 60 * 1000);
+  const body = await readJson(req);
+  const accessToken =
+    typeof body.accessToken === "string" ? body.accessToken.trim() : "";
+  if (accessToken.length < 20 || accessToken.length > 4096) {
+    throw new HttpError(400, "Google sign-in failed. Try again.");
+  }
+
+  let user;
+  try {
+    user = await supabaseFetch("/auth/v1/user", { authToken: accessToken });
+  } catch (error) {
+    if ([400, 401, 403].includes(error.status)) {
+      throw new HttpError(401, "Google sign-in failed. Try again.");
+    }
+    throw error;
+  }
+  if (!isObject(user) || typeof user.id !== "string") {
+    throw new HttpError(401, "Google sign-in failed. Try again.");
+  }
+
+  send(res, 200, await buildSessionPayload(user, accessToken));
 }
 
 async function handleDeleteAccount(req, res, user) {
@@ -1782,6 +1853,14 @@ export default async function handler(req, res) {
     }
     if (path === "auth/login" && method === "POST") {
       await handleLogin(req, res);
+      return;
+    }
+    if (path === "auth/oauth/url" && method === "GET") {
+      await handleOAuthUrl(req, res);
+      return;
+    }
+    if (path === "auth/oauth/session" && method === "POST") {
+      await handleOAuthSession(req, res);
       return;
     }
     if (path === "auth/resend" && method === "POST") {
