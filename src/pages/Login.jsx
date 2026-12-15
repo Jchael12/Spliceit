@@ -82,7 +82,12 @@ function PasswordField({
 
 function GoogleMark() {
   return (
-    <svg viewBox="0 0 48 48" className="h-5 w-5 shrink-0" aria-hidden="true">
+    <svg
+      viewBox="0 0 48 48"
+      className="google-auth-mark"
+      aria-hidden="true"
+      focusable="false"
+    >
       <path
         fill="#EA4335"
         d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
@@ -108,8 +113,7 @@ function GoogleButton({ busy, disabled, onClick }) {
     <Button
       type="button"
       variant="plain"
-      size="lg"
-      className="w-full justify-center gap-3 border-2 border-ink bg-[var(--plop-paper)]"
+      className="google-auth-button"
       loading={busy}
       loadingLabel="Opening Google"
       disabled={disabled}

@@ -337,6 +337,100 @@ textarea {
   background: color-mix(in srgb, var(--plop-mint) 20%, var(--plop-paper));
 }
 
+/* Google sign-in is a full-width sticker with a touch-sized face. The label
+   scales with the viewport so it never overflows a narrow auth card. */
+.google-auth-button {
+  width: 100%;
+  max-width: 100%;
+  --label: var(--plop-ink-text);
+}
+
+.google-auth-button .Sticker_face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: clamp(10px, 2.4vw, 14px) clamp(10px, 4vw, 22px);
+}
+
+.google-auth-button .Sticker_label {
+  gap: clamp(6px, 1.6vw, 10px);
+  font-size: clamp(12.5px, 3.6vw, 16px);
+  letter-spacing: clamp(0.02em, 0.35vw, 0.05em);
+}
+
+.google-auth-button .google-auth-mark {
+  width: clamp(16px, 4.6vw, 20px);
+  height: clamp(16px, 4.6vw, 20px);
+  flex: none;
+}
+
+@media (max-width: 340px) {
+  .google-auth-button .Sticker_face {
+    padding: 9px 8px;
+  }
+
+  .google-auth-button .Sticker_label {
+    gap: 5px;
+    font-size: 12px;
+    letter-spacing: 0.015em;
+  }
+
+  .google-auth-button .google-auth-mark {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+/* Folded phones are narrower than the label. Let it break between words. */
+@media (max-width: 300px) {
+  .google-auth-button .Sticker_label {
+    gap: 4px;
+    font-size: 11px;
+    line-height: 1.15;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .google-auth-button .google-auth-mark {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+@media (min-width: 640px) {
+  .google-auth-button .Sticker_face {
+    min-height: 52px;
+    padding: 14px 24px;
+  }
+
+  .google-auth-button .Sticker_label {
+    font-size: 16px;
+  }
+
+  .google-auth-button .google-auth-mark {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .google-auth-button .Sticker_face {
+    min-height: 54px;
+    padding: 15px 28px;
+  }
+
+  .google-auth-button .Sticker_label {
+    font-size: 17px;
+    letter-spacing: 0.04em;
+  }
+
+  .google-auth-button .google-auth-mark {
+    width: 21px;
+    height: 21px;
+  }
+}
+
 /* Full-screen paper loader while the account request is in flight. */
 .login-loading {
   position: fixed;
