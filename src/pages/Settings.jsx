@@ -530,6 +530,22 @@ export default function Settings() {
             {deleting ? "Deleting account…" : "Delete account permanently"}
           </Button>
         </div>
+
+        <p className="paper-soft mt-4 text-[12px] leading-relaxed">
+          <a
+            href="/privacy"
+            className="font-bold underline underline-offset-2"
+          >
+            Privacy Policy
+          </a>
+          {" · "}
+          <a
+            href="/terms"
+            className="font-bold underline underline-offset-2"
+          >
+            Terms of Service
+          </a>
+        </p>
       </Sheet>
     </>
   );

@@ -776,6 +776,24 @@ export default function Login() {
             </Button>
           </form>
         )}
+
+        <p className="mt-6 text-center text-[12px] leading-relaxed paper-soft">
+          By continuing you agree to the{" "}
+          <a
+            href="/terms"
+            className="font-bold underline underline-offset-2"
+          >
+            Terms of Service
+          </a>{" "}
+          and{" "}
+          <a
+            href="/privacy"
+            className="font-bold underline underline-offset-2"
+          >
+            Privacy Policy
+          </a>
+          .
+        </p>
       </Sheet>
 
       {busy || recoveryBusy || googleBusy ? (
