@@ -343,24 +343,32 @@ body.home {
   padding-left: 4px;
 }
 
-.cta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin-top: 40px;
-  padding: 22px;
-  border: 2.5px solid var(--line);
-  border-radius: 16px 12px 18px 13px;
-  background: color-mix(in srgb, var(--accent) 22%, var(--paper));
-  box-shadow: 5px 6px 0 var(--shadow);
+.facts {
+  max-width: 720px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
 }
 
-.cta p {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 700;
+.facts li {
+  position: relative;
+  margin: 12px 0;
+  padding: 14px 16px 14px 46px;
+  border: 2px dashed var(--line);
+  border-radius: 14px 11px 16px 12px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+}
+
+.facts li::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  top: 19px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50% 45% 52% 48%;
+  border: 2px solid var(--line);
+  background: var(--accent);
 }
 
 footer .copy {
@@ -382,17 +390,21 @@ footer .copy {
 }
 
 @media (max-width: 520px) {
+  .actions {
+    gap: 10px;
+  }
+
   .actions .button {
     width: 100%;
     text-align: center;
   }
 
-  .cta {
-    padding: 18px;
+  .facts li {
+    padding: 12px 14px 12px 42px;
   }
 
-  .cta .button {
-    width: 100%;
-    text-align: center;
+  .facts li::before {
+    left: 14px;
+    top: 17px;
   }
 }
