@@ -1,8 +1,8 @@
 {
-  "name": "SplitInk",
-  "short_name": "SplitInk",
-  "description": "Bill splitting for groups. Philippine peso only.",
-  "start_url": "/",
+  "name": "Spliceit",
+  "short_name": "Spliceit",
+  "description": "Spliceit splits shared bills for groups. Track expenses, balances and settlements.",
+  "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",

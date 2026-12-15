@@ -127,14 +127,14 @@ export default function App() {
             <Routes>
               <Route
                 path="login"
-                element={signedIn ? <Navigate to="/" replace /> : <Login />}
+                element={signedIn ? <Navigate to="/dashboard" replace /> : <Login />}
               />
               <Route
                 element={
-                  signedIn ? <AppLayout /> : <Navigate to="/welcome" replace />
+                  signedIn ? <AppLayout /> : <Navigate to="/login" replace />
                 }
               >
-                <Route index element={<Dashboard />} />
+                <Route path="dashboard" element={<Dashboard />} />
                 <Route path="groups" element={<Groups />} />
                 <Route path="groups/:groupId" element={<GroupDetail />} />
                 <Route

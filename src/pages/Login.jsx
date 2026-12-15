@@ -160,7 +160,7 @@ export default function Login() {
   const oauthHandledRef = useRef(false);
 
   useEffect(() => {
-    if (cloudReady) navigate("/", { replace: true });
+    if (cloudReady) navigate("/dashboard", { replace: true });
   }, [cloudReady, navigate]);
 
   useEffect(() => {
@@ -186,7 +186,7 @@ export default function Login() {
     completeGoogleAuth(accessToken)
       .then(() => {
         toast.success("Signed in with Google", { burst: true });
-        navigate("/", { replace: true });
+        navigate("/dashboard", { replace: true });
       })
       .catch((problem) => {
         setSubmitError(readError(problem));
@@ -364,7 +364,7 @@ export default function Login() {
       toast.success(mode === "signin" ? "Signed in" : "Account created", {
         burst: true,
       });
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (error) {
       if (error?.verificationRequired) setNeedsVerification(true);
       setSubmitError(readError(error));
@@ -797,7 +797,7 @@ export default function Login() {
 
         <p className="paper-soft mt-2 text-center text-[12px]">
           <a
-            href="/welcome"
+            href="/"
             className="font-bold underline underline-offset-2"
           >
             What is Spliceit?

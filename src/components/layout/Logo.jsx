@@ -4,7 +4,7 @@ import { ReceiptText } from "lucide-react";
 export default function Logo({ compact = false }) {
   return (
     <Link
-      to="/"
+      to="/dashboard"
       className="inline-flex items-center gap-2.5 no-underline"
       aria-label="Spliceit dashboard"
     >

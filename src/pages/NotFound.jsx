@@ -25,7 +25,7 @@ export default function NotFound() {
       />
       <ButtonLink
         as={RouterLink}
-        href="/"
+        href="/dashboard"
         variant="tomato"
         buddy
       >

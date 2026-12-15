@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /dashboard
+Disallow: /groups
+Disallow: /expenses
+Disallow: /balances
+Disallow: /notifications
+Disallow: /settings
+
+Sitemap: https://spliceit-app.vercel.app/sitemap.xml

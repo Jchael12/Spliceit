@@ -6,15 +6,17 @@
   "trailingSlash": false,
   "rewrites": [
     { "source": "/api/(.*)", "destination": "/api" },
-    { "source": "/login", "destination": "/index.html" },
+    { "source": "/", "destination": "/welcome.html" },
+    { "source": "/login", "destination": "/app.html" },
     { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/terms", "destination": "/terms.html" },
     { "source": "/welcome", "destination": "/welcome.html" },
-    { "source": "/groups/:path*", "destination": "/index.html" },
-    { "source": "/expenses/:path*", "destination": "/index.html" },
-    { "source": "/balances", "destination": "/index.html" },
-    { "source": "/notifications", "destination": "/index.html" },
-    { "source": "/settings", "destination": "/index.html" }
+    { "source": "/dashboard", "destination": "/app.html" },
+    { "source": "/groups/:path*", "destination": "/app.html" },
+    { "source": "/expenses/:path*", "destination": "/app.html" },
+    { "source": "/balances", "destination": "/app.html" },
+    { "source": "/notifications", "destination": "/app.html" },
+    { "source": "/settings", "destination": "/app.html" }
   ],
   "headers": [
     {

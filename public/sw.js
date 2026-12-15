@@ -1,7 +1,7 @@
-const CACHE = "splitink-shell-v5";
+const CACHE = "spliceit-shell-v6";
 const SHELL = [
-  "/",
-  "/index.html",
+  "/dashboard",
+  "/app.html",
   "/theme-init.js",
   "/manifest.webmanifest",
   "/icon.svg",
@@ -43,10 +43,10 @@ self.addEventListener("fetch", (event) => {
       fetch(request)
         .then((response) => {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put("/index.html", copy));
+          caches.open(CACHE).then((cache) => cache.put("/app.html", copy));
           return response;
         })
-        .catch(() => caches.match("/index.html")),
+        .catch(() => caches.match("/app.html")),
     );
     return;
   }
