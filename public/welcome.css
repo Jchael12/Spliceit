@@ -1,0 +1,153 @@
+@import url("/legal.css");
+
+.home main {
+  max-width: 980px;
+}
+
+.hero {
+  border-bottom: 2px dashed var(--line);
+  padding-bottom: 28px;
+}
+
+.hero h1 {
+  max-width: 720px;
+  font-size: clamp(34px, 6vw, 54px);
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  max-width: 680px;
+  font-size: clamp(17px, 2.2vw, 20px);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.button {
+  display: inline-block;
+  padding: 13px 22px;
+  border: 2.5px solid var(--line);
+  border-radius: 14px 11px 16px 12px;
+  box-shadow: 4px 5px 0 var(--shadow);
+  font-family: "Trebuchet MS", Verdana, sans-serif;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.button:hover {
+  transform: translate(-1px, -2px);
+  box-shadow: 6px 8px 0 var(--shadow);
+}
+
+.button--primary {
+  background: var(--accent);
+  color: #1c2e8c;
+}
+
+.button--plain {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.fine {
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+  font-family: "Trebuchet MS", Verdana, sans-serif;
+  font-size: 13px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 18px;
+}
+
+.card {
+  padding: 18px 18px 20px;
+  border: 2px dashed var(--line);
+  border-radius: 14px 11px 16px 12px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--paper));
+}
+
+.card:nth-child(2) {
+  background: color-mix(in srgb, #a9b6ff 16%, var(--paper));
+}
+
+.card:nth-child(3) {
+  background: color-mix(in srgb, #b9e6c9 18%, var(--paper));
+}
+
+.card h3 {
+  margin-top: 0;
+  font-size: 18px;
+}
+
+.card p {
+  margin-bottom: 0;
+  font-size: 16px;
+}
+
+.steps {
+  max-width: 720px;
+  padding-left: 24px;
+}
+
+.steps li {
+  margin: 12px 0;
+  padding-left: 4px;
+}
+
+.cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 40px;
+  padding: 22px;
+  border: 2.5px solid var(--line);
+  border-radius: 16px 12px 18px 13px;
+  background: color-mix(in srgb, var(--accent) 22%, var(--paper));
+  box-shadow: 5px 6px 0 var(--shadow);
+}
+
+.cta p {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+footer .copy {
+  color: var(--ink-soft);
+}
+
+@media (max-width: 760px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .actions .button {
+    width: 100%;
+    text-align: center;
+  }
+
+  .cta {
+    padding: 18px;
+  }
+
+  .cta .button {
+    width: 100%;
+    text-align: center;
+  }
+}

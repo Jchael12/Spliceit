@@ -131,7 +131,7 @@ export default function App() {
               />
               <Route
                 element={
-                  signedIn ? <AppLayout /> : <Navigate to="/login" replace />
+                  signedIn ? <AppLayout /> : <Navigate to="/welcome" replace />
                 }
               >
                 <Route index element={<Dashboard />} />

@@ -9,6 +9,7 @@
     { "source": "/login", "destination": "/index.html" },
     { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/terms", "destination": "/terms.html" },
+    { "source": "/welcome", "destination": "/welcome.html" },
     { "source": "/groups/:path*", "destination": "/index.html" },
     { "source": "/expenses/:path*", "destination": "/index.html" },
     { "source": "/balances", "destination": "/index.html" },

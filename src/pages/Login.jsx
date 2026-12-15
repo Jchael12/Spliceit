@@ -794,6 +794,15 @@ export default function Login() {
           </a>
           .
         </p>
+
+        <p className="paper-soft mt-2 text-center text-[12px]">
+          <a
+            href="/welcome"
+            className="font-bold underline underline-offset-2"
+          >
+            What is Spliceit?
+          </a>
+        </p>
       </Sheet>
 
       {busy || recoveryBusy || googleBusy ? (
