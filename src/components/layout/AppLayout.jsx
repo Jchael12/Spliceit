@@ -21,7 +21,7 @@ import Logo from "./Logo";
 const HELP_KEY = "splitink.help.seen";
 
 const NAV_ITEMS = [
-  { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "/groups", label: "Groups", icon: Users },
   { to: "/balances", label: "Balances", icon: CircleDollarSign },
   { to: "/notifications", label: "Notifications", icon: Bell },
@@ -29,7 +29,7 @@ const NAV_ITEMS = [
 ];
 
 const MOBILE_ITEMS = [
-  { to: "/", label: "Home", icon: LayoutDashboard, end: true },
+  { to: "/dashboard", label: "Home", icon: LayoutDashboard, end: true },
   { to: "/groups", label: "Groups", icon: Users },
   { to: "/balances", label: "Balances", icon: CircleDollarSign },
   { to: "/settings", label: "Settings", icon: Settings },
