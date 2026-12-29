@@ -13,6 +13,14 @@ test("a legal page cannot replace the installed app shell offline", async ({page
     await expect(page.locator("#root")).not.toBeEmpty();
     await expect(page.locator('input[type="email"]').first()).toBeVisible();
     expect(await page.evaluate(async () => !!await caches.match("/api/auth/me"))).toBe(false);
+    await page.setViewportSize({width:375,height:812});
+    await page.goto(base+"credits#fonts");
+    const fonts = page.locator("#fonts article");
+    await expect(fonts).toHaveCount(4);
+    await fonts.first().locator("summary").click();
+    await expect(fonts.first().locator("pre")).toContainText("Lark Sigmuond Babao");
+    await expect(page.locator("#licenses summary").first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   } finally {
     await context.setOffline(false);
     await server.close();

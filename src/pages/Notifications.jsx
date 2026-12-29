@@ -1,3 +1,4 @@
+import { UserAvatar } from "../components/UserAvatar";
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -9,7 +10,6 @@ import {
   Users,
 } from "lucide-react";
 import {
-  Avatar,
   Button,
   Count,
   EmptyState,
@@ -217,7 +217,7 @@ function NotificationList({ notifications, ctx, onMarkRead, emptyText }) {
                 </div>
               </div>
 
-              <Avatar name={actor?.name || "Spliceit"} size="sm" />
+              <UserAvatar user={actor} fallback="Spliceit" size="sm" />
             </li>
           );
         })}

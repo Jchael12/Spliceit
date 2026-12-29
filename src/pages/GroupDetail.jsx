@@ -1,3 +1,4 @@
+import { UserAvatar } from "../components/UserAvatar";
 import { Reports } from "../components/Reports";
 import { WalletCodes } from "../components/Media";
 import { Invite, PaymentInbox } from "../components/Sharing";
@@ -16,7 +17,6 @@ import {
   Users,
 } from "lucide-react";
 import {
-  Avatar,
   Breadcrumb,
   Button,
   ButtonLink,
@@ -295,7 +295,7 @@ export default function GroupDetail() {
                     key={member.id}
                     className="rounded-full ring-2 ring-[var(--plop-bg)]"
                   >
-                    <Avatar name={member.name} size="sm" />
+                    <UserAvatar user={member} size="sm" />
                   </span>
                 ))}
               </div>
@@ -514,8 +514,7 @@ export default function GroupDetail() {
                           key={member.id}
                           className="flex items-center gap-3 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-2 last:border-0"
                         >
-                          <Avatar
-                            name={member.name}
+                          <UserAvatar user={member}
                             size="sm"
                             status={member.id === currentUserId ? "online" : undefined}
                           />
@@ -566,7 +565,7 @@ export default function GroupDetail() {
                             key={`${transfer.from}-${transfer.to}-${index}`}
                             className="flex flex-wrap items-center gap-2 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-2 last:border-0"
                           >
-                            <Avatar name={from?.name || "Payer"} size="sm" />
+                            <UserAvatar user={from} fallback="Payer" size="sm" />
                             <span className="paper-ink text-[13px]">
                               <strong>{from?.name}</strong> pays{" "}
                               <strong>{to?.name}</strong>
@@ -858,7 +857,7 @@ function ManageMembersModal({
                 key={member.id}
                 className="flex items-center gap-2 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-2 last:border-0"
               >
-                <Avatar name={member.name} size="sm" />
+                <UserAvatar user={member} size="sm" />
                 <span className="paper-ink min-w-0 flex-1 truncate text-sm font-bold">
                   {member.name}
                   {member.id === currentUserId ? " (you)" : ""}
@@ -887,7 +886,7 @@ function ManageMembersModal({
                   key={member.id}
                   className="flex items-center gap-2 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-2 last:border-0"
                 >
-                  <Avatar name={member.name} size="sm" />
+                  <UserAvatar user={member} size="sm" />
                   <span className="paper-ink min-w-0 flex-1 truncate text-sm font-bold">
                     {member.name}
                   </span>

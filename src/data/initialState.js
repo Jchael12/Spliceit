@@ -33,6 +33,7 @@ export const createEmptyState = (profile = {}) => ({
 export const profileToUser = (profile) => ({
   id: profile?.id || LOCAL_USER_ID,
   name: profile?.name || "You",
+  avatar: profile?.avatar || "",
   email: profile?.email || "",
 });
 

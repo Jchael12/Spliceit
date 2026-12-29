@@ -198,3 +198,54 @@ test("maintenance rejects requests without scheduler credentials", async () => {
   await handler(makeReq({path:["maintenance"]}),res);
   assert.equal(res.statusCode,403);
 });
+
+test("hosted deletion requires a session, same origin and account-bound DELETE confirmation", async t => {
+  const deleted = [];
+  t.mock.method(globalThis,"fetch",async (url,options) => {
+    if (url.endsWith("/auth/v1/user")) return jsonResponse(200,{id:USER_ID});
+    if (url.endsWith("/rpc/spliceit_take")) return jsonResponse(200,true);
+    if (url.includes("/rest/v1/group")) return jsonResponse(200,[]);
+    if (url.includes("/storage/v1/bucket/")) return Response.json({public:false});
+    if (options.method === "DELETE") {
+      deleted.push(url);
+      return jsonResponse(200,{});
+    }
+    throw new Error("Unexpected request: "+url);
+  });
+  const attempt = async (body, headers={}) => {
+    const res = makeRes();
+    await handler(makeReq({method:"DELETE",url:"/api/account",path:["account"],body,
+      headers:{cookie:"__Host-splice="+SESSION_TOKEN,...headers}}),res);
+    return res;
+  };
+  const body = {accountId:USER_ID,confirmation:"DELETE"};
+  assert.equal((await attempt(body,{cookie:""})).statusCode,401);
+  assert.equal((await attempt(body,{origin:"https://other.example"})).statusCode,403);
+  assert.equal((await attempt({accountId:USER_ID})).statusCode,400);
+  assert.equal((await attempt({...body,accountId:"other"})).statusCode,400);
+  assert.deepEqual(deleted,[]);
+  const res = await attempt(body);
+  assert.equal(res.statusCode,200);
+  assert.ok(deleted[0].endsWith("/auth/v1/admin/users/"+USER_ID));
+  assert.ok(deleted[1].endsWith("/push/"+USER_ID+".json"));
+  assert.ok(res.headers["set-cookie"].every(item => item.endsWith("Max-Age=0")));
+});
+
+test("hosted profile updates accept only preset avatars or the automatic default", async t => {
+  const writes = [];
+  t.mock.method(globalThis,"fetch",async (url,options) => {
+    if (url.endsWith("/auth/v1/user")) return jsonResponse(200,{id:USER_ID,email:"test@example.com"});
+    if (url.endsWith("/rest/v1/profiles")) {
+      writes.push(JSON.parse(options.body));
+      return jsonResponse(201,null);
+    }
+    throw new Error("Unexpected request");
+  });
+  for (const [avatar,status] of [["unlisted",400],["Rosa",200],["",200]]) {
+    const res=makeRes();
+    await handler(makeReq({method:"PUT",path:["profile"],url:"/api/profile",
+      headers:{cookie:"__Host-splice="+SESSION_TOKEN}, body:{name:"Ada",avatar}}),res);
+    assert.equal(res.statusCode,status);
+  }
+  assert.deepEqual(writes.map(p=>p.avatar),["Rosa",""]);
+});

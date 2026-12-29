@@ -58,7 +58,7 @@ Notes:
 - Undo: destructive deletes and member removal.
 - Accounts: required sign-in and registration. New accounts start empty and remain locked until the email link is opened.
 - Password reset: request a single-use link from the sign-in page, open it, and set a new password. Unknown addresses get the same generic response, so the form does not reveal registered emails.
-- Account deletion: from Settings, confirm with the account password and the word DELETE. The account, profile, private state, notifications, payment intents and sessions are removed. Shared groups stay with other members; groups you created pass to another active member, or are deleted when no one else belongs to them.
+- Account deletion: from Settings, type DELETE and hold the delete button for three seconds. The account, profile, private state, notifications, payment intents and sessions are removed. Shared groups stay with other members; groups you created pass to another active member, or are deleted when no one else belongs to them.
 - Payments: demo payment requests for GCash, Maya, PayPal, bank transfer, and cash.
 - PWA: installable shell with offline app caching.
 

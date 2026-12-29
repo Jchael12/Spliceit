@@ -56,6 +56,7 @@ export default function Appearance({form, update, reset, theme}) {
             className="text-xl">Aa</span>
         )}
       </Choices>
+      <a href="/credits#fonts" target="_blank" rel="noopener noreferrer" className="paper-soft mt-2 inline-block text-xs underline">Font credits and licenses ↗</a>
       <div className="mt-5">
         <Switch checked={form.reduceMotion} color="mint"
           onCheckedChange={checked => update("reduceMotion", checked)}>

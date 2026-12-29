@@ -146,3 +146,11 @@ details {border-bottom: 1px solid var(--line);padding: 12px 0;overflow-wrap:anyw
 summary {font-weight:700;cursor:pointer}
 pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem}
 footer {flex-wrap:wrap}
+
+.credits { overflow-wrap: anywhere; }
+.credits nav { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.credits nav, .credits summary { font: bold 15px/1.55 system-ui, sans-serif; }
+.credits summary { padding-block: 4px; }
+.credits section { scroll-margin-top: 20px; }
+.credits article p { margin: 6px 0; font-size: 15px; color: var(--ink-soft); }
+.credits pre { line-height: 1.55; }

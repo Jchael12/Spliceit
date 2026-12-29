@@ -1,5 +1,6 @@
+import { UserStack } from "./UserAvatar";
 import { Link } from "react-router-dom";
-import { AvatarStack, Sheet, Tag, seededTilt } from "@plop-ui/react";
+import { Sheet, Tag, seededTilt } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
 import { getGroupBalances, getGroupMemberIds, getGroupTotal } from "../lib/balances";
 import BalanceTag from "./ui/BalanceTag";
@@ -14,8 +15,8 @@ const EMOJI_BG = {
 
 export default function GroupCard({ group }) {
   const { expenses, settlements, users, currentUserId, money } = useApp();
-  const memberNames = getGroupMemberIds(group)
-    .map((id) => users.find((user) => user.id === id)?.name)
+  const memberUsers = getGroupMemberIds(group)
+    .map((id) => users.find((user) => user.id === id))
     .filter(Boolean);
   const total = getGroupTotal(group.id, expenses);
   const balances = getGroupBalances(group, expenses, settlements);
@@ -59,7 +60,7 @@ export default function GroupCard({ group }) {
         </p>
 
         <div className="mt-auto flex items-end justify-between gap-3 pt-5">
-          <AvatarStack names={memberNames} max={3} />
+          <UserStack users={memberUsers} max={3} />
           <div className="text-right">
             <span className="paper-soft block text-[11px] font-bold uppercase tracking-wide">
               Group total

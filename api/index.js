@@ -1,3 +1,5 @@
+import { validAvatar } from "../src/lib/avatars.js";
+import { confirmedDeletion } from "../server/account.js";
 import { sweepMedia } from "../server/maintenance.js";
 import { publicKey, subscribe, unsubscribe, validSubscription, pushReminder } from "../server/push.js";
 import { imageKeys, object, upload, validKey } from "../server/media.js";
@@ -783,7 +785,7 @@ async function ensureProfile(user) {
     throw new HttpError(401, "Unauthorized");
   }
   const rows = await supabaseFetch(
-    `/rest/v1/profiles?id=eq.${encode(user.id)}&select=id,name,email&limit=1`,
+    `/rest/v1/profiles?id=eq.${encode(user.id)}&select=id,name,email,avatar&limit=1`,
   );
   if (Array.isArray(rows) && rows[0]) return rows[0];
 
@@ -832,14 +834,14 @@ async function listProfilesForUser(user) {
   }
 
   const ids = Array.from(userIds);
-  // Shared profiles expose display names only. A sign-in email is private to
+  // Shared profiles expose display names and avatar choices. A sign-in email is private to
   // its owner, so keep it only on the caller's own row.
   const rows = await supabaseFetch(
-    `/rest/v1/profiles?id=in.(${ids.map(encode).join(",")})&select=id,name,email&order=name.asc`,
+    `/rest/v1/profiles?id=in.(${ids.map(encode).join(",")})&select=id,name,email,avatar&order=name.asc`,
   );
   return Array.isArray(rows)
     ? rows.map((row) =>
-      row.id === user.id ? row : { id: row.id, name: row.name },
+      row.id === user.id ? row : { id: row.id, name: row.name, avatar: row.avatar },
     )
     : [];
 }
@@ -1142,6 +1144,7 @@ async function buildSessionPayload(user, accessToken, profile) {
     ...state.profile,
     id: resolvedProfile.id,
     name: resolvedProfile.name,
+    avatar: resolvedProfile.avatar || "",
     email: resolvedProfile.email,
     currency: "PHP",
   };
@@ -1248,18 +1251,8 @@ async function handleOAuthSession(req, res) {
 async function handleDeleteAccount(req, res, user) {
   await throttle(req, "delete-account", 5, 10 * 60 * 1000);
   const body = await readJson(req);
-  const password = typeof body.password === "string" ? body.password : "";
-  if (!isValidPassword(password)) {
-    throw new HttpError(401, "Password is incorrect");
-  }
-
-  try {
-    await supabaseFetch("/auth/v1/token?grant_type=password", {
-      method: "POST",
-      body: { email: user.email, password },
-    });
-  } catch {
-    throw new HttpError(401, "Password is incorrect");
+  if (!confirmedDeletion(body, user.id)) {
+    throw new HttpError(400, "Type DELETE to confirm this account.");
   }
 
   // Keep shared groups alive. Transfer ownership and keep the deleted user as
@@ -1785,7 +1778,7 @@ async function handleAddGroupMember(req, res, user, groupId) {
   if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
 
   const profiles = await supabaseFetch(
-    `/rest/v1/profiles?email=eq.${encode(email)}&select=id,name,email&limit=1`,
+    `/rest/v1/profiles?email=eq.${encode(email)}&select=id,name,email,avatar&limit=1`,
   );
   const target = Array.isArray(profiles) && profiles[0] ? profiles[0] : null;
   if (!target) {
@@ -1811,12 +1804,17 @@ async function handleAddGroupMember(req, res, user, groupId) {
 
 async function handlePutProfile(req, res, user) {
   const body = await readJson(req);
+  if (body.avatar !== undefined && !validAvatar(body.avatar)) {
+    throw new HttpError(400, "Choose an available avatar.");
+  }
+  const avatar = body.avatar === undefined ? {} : { avatar: body.avatar };
   const name = typeof body.name === "string" ? body.name.trim() : "";
   if (!name) throw new HttpError(400, "Name is required");
 
   const profile = {
     id: user.id,
     name: name.slice(0, 40),
+    ...avatar,
     email: normalizeEmail(user.email),
     updated_at: new Date().toISOString(),
   };
@@ -2029,6 +2027,7 @@ export default async function handler(req, res) {
         ...state.profile,
         id: profile.id,
         name: profile.name,
+        avatar: profile.avatar || "",
         email: profile.email,
         currency: "PHP",
       };

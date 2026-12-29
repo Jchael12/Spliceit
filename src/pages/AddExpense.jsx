@@ -1,3 +1,4 @@
+import { UserAvatar } from "../components/UserAvatar";
 import Items from "../components/Items";
 import { itemSplit } from "../lib/items";
 import { compressImage, storeImage, useImage } from "../components/Media";
@@ -5,7 +6,6 @@ import { useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Save, Sparkles } from "lucide-react";
 import {
-  Avatar,
   Breadcrumb,
   Button,
   Callout,
@@ -718,7 +718,7 @@ export default function AddExpense() {
                       aria-label={`Include ${member.name} in the split`}
                       className="min-h-11 py-1"
                     />
-                    <Avatar name={member.name} size="sm" />
+                    <UserAvatar user={member} size="sm" />
                     <span className="paper-ink min-w-0 flex-1 truncate text-[14px] font-bold">
                       {member.name}
                       {member.id === currentUserId ? " (you)" : ""}

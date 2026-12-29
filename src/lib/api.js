@@ -111,10 +111,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  deleteAccount: (password) =>
+  deleteAccount: (accountId, confirmation) =>
     apiRequest("/account", {
       method: "DELETE",
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ accountId, confirmation }),
     }),
   me: () => apiRequest("/auth/me"),
   getGroups: () => apiRequest("/groups"),

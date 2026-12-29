@@ -1,3 +1,4 @@
+import { renderCredits } from "./scripts/credits.mjs";
 import {readFileSync} from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
@@ -35,6 +36,13 @@ const ocr = {
 function entryRoutes(server, built) {
   server.middlewares.use((req, res, next) => {
     const path = req.url.split("?")[0];
+    if (path === "/credits" || path === "/credits.html") {
+      if (built) req.url = "/credits.html";
+      else {
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        return res.end(renderCredits());
+      }
+    }
     if (path === "/" || path === "/welcome") req.url = "/welcome.html";
     else if (built && /^\/(dashboard|login|groups|expenses|balances|notifications|settings)(\/|$)/.test(path)) {
       req.url = "/app.html";

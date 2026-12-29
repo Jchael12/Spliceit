@@ -1,5 +1,6 @@
+import { UserStack } from "./UserAvatar";
 import { Link } from "react-router-dom";
-import { AvatarStack, Tag, TicketCard } from "@plop-ui/react";
+import { Tag, TicketCard } from "@plop-ui/react";
 import { useApp } from "../context/AppContext";
 import { getExpenseShares, getExpenseTotal } from "../lib/balances";
 import { formatDate, RECURRENCE_LABELS, SPLIT_LABELS } from "../lib/format";
@@ -12,8 +13,8 @@ export default function ExpenseCard({ expense, showGroup = false }) {
   const yourShare =
     getExpenseShares(expense).find((share) => share.userId === currentUserId)
       ?.amount ?? 0;
-  const participantNames = expense.participants
-    .map((participant) => users.find((user) => user.id === participant.userId)?.name)
+  const participantUsers = expense.participants
+    .map((participant) => users.find((user) => user.id === participant.userId))
     .filter(Boolean);
 
   const meta = showGroup
@@ -53,7 +54,7 @@ export default function ExpenseCard({ expense, showGroup = false }) {
             your share {money(yourShare)}
           </span>
           <span className="ml-auto">
-            <AvatarStack names={participantNames} max={3} />
+            <UserStack users={participantUsers} max={3} />
           </span>
         </div>
       </TicketCard>

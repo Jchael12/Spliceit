@@ -1,3 +1,5 @@
+import { validAvatar } from "../src/lib/avatars.js";
+import { confirmedDeletion } from "../server/account.js";
 import { canSaveGroup, answerInvite } from "../server/groups.js";
 import { stream, publish } from "../server/live.js";
 import { validWalletChanges } from "../server/wallet.js";
@@ -411,7 +413,7 @@ function profilesForUser(user) {
     .map((item) =>
       item.id === user.id
         ? toPublicUser(item)
-        : { id: item.id, name: item.name },
+        : { id: item.id, name: item.name, avatar: item.avatar || "" },
     );
 }
 
@@ -645,6 +647,10 @@ async function handleAddGroupMember(req, res, user, groupId) {
 
 async function handlePutProfile(req, res, user) {
   const body = parseJson(await readBody(req));
+  if (body.avatar !== undefined && !validAvatar(body.avatar)) {
+    throw new HttpError(400, "Choose an available avatar.");
+  }
+  const avatar = body.avatar === undefined ? {} : { avatar: body.avatar };
   const name = typeof body.name === 'string' ? body.name.trim() : '';
   if (!name) throw new HttpError(400, 'Name is required');
 
@@ -652,7 +658,7 @@ async function handlePutProfile(req, res, user) {
   commit((next) => {
     next.users = next.users.map((item) => {
       if (item.id !== user.id) return item;
-      profile = { ...item, name: name.slice(0, 40) };
+      profile = { ...item, ...avatar, name: name.slice(0, 40) };
       return profile;
     });
   });
@@ -827,8 +833,8 @@ async function handleLogin(req, res) {
 async function handleDeleteAccount(req, res, user) {
   throttle(req, 'delete-account', 5, 10 * 60 * 1000);
   const body = parseJson(await readBody(req));
-  if (!verifyPassword(body.password, user.salt, user.passwordHash)) {
-    throw new HttpError(401, 'Password is incorrect');
+  if (!confirmedDeletion(body, user.id)) {
+    throw new HttpError(400, "Type DELETE to confirm this account.");
   }
 
   commit((next) => {
@@ -849,14 +855,15 @@ async function handleDeleteAccount(req, res, user) {
         group.formerMemberIds.includes(user.id);
       if (!involved) continue;
 
+      if (group.wallets) delete group.wallets[user.id];
       group.memberIds = group.memberIds.filter((id) => id !== user.id);
       group.pendingMemberIds = group.pendingMemberIds.filter((id) => id !== user.id);
-      if (!group.formerMemberIds.includes(user.id)) {
+      if (record.data.group.memberIds.includes(user.id) && !group.formerMemberIds.includes(user.id)) {
         group.formerMemberIds.push(user.id);
       }
 
       if (record.createdBy === user.id) {
-        const successor = [...group.memberIds, ...group.formerMemberIds].find(
+        const successor = group.memberIds.find(
           (id) => id !== user.id,
         );
         if (!successor) {
@@ -1057,6 +1064,7 @@ async function requestHandler(req, res) {
         ...state.profile,
         id: user.id,
         name: user.name,
+        avatar: user.avatar || "",
         email: user.email,
         currency: 'PHP',
       };

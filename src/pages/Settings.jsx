@@ -1,3 +1,5 @@
+import HoldToDelete from "../components/HoldToDelete";
+import { UserAvatar, AvatarPicker } from "../components/UserAvatar";
 import { DataControls } from "../components/Reports";
 import PushControl from "../components/PushControl";
 import Appearance from "../components/Appearance";
@@ -17,7 +19,6 @@ import {
   UserRound,
 } from "lucide-react";
 import {
-  Avatar,
   Button,
   Callout,
   Heading,
@@ -39,6 +40,7 @@ const THEMES = [
 
 const formFromProfile = (source) => ({
   name: source.name,
+  avatar: source.avatar || "",
   email: source.email,
   ...appearanceOf(source),
   notifyExpenses: source.notifyExpenses,
@@ -61,7 +63,6 @@ export default function Settings({ onPreview }) {
     deleteAccount,
   } = useApp();
   const [form, setForm] = useState(() => formFromProfile(profile));
-  const [deletePassword, setDeletePassword] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [systemAlerts, setSystemAlerts] = useState(() =>
@@ -130,24 +131,14 @@ export default function Settings({ onPreview }) {
   };
 
   const handleDeleteAccount = async () => {
-    if (deleteConfirm.trim().toUpperCase() !== "DELETE") {
-      toast.error('Type DELETE to confirm account deletion.');
-      return;
-    }
-    if (!deletePassword) {
-      toast.error("Enter your password to delete the account.");
-      return;
-    }
-    const confirmed = window.confirm(
-      "Delete your Spliceit account permanently?\n\nThis removes your profile, sign-in, private data and notifications. Shared groups stay for other members. This cannot be undone.",
-    );
-    if (!confirmed) return;
+    if (!deleteConfirmed || deleting) return;
     setDeleting(true);
     try {
-      await deleteAccount(deletePassword);
+      await deleteAccount(deleteConfirm);
       toast.success("Account deleted", { burst: true });
     } catch (error) {
       toast.error(error.message || "Could not delete the account.");
+      setDeleteConfirm("");
       setDeleting(false);
     }
   };
@@ -192,7 +183,7 @@ export default function Settings({ onPreview }) {
             </div>
 
             <div className="mt-4 flex flex-wrap items-center gap-4">
-              <Avatar name={form.name || currentUser.name} size="lg" status="online" />
+              <UserAvatar user={form} fallback={currentUser.name} size="lg" status="online" />
               <div>
                 <p className="paper-ink text-[17px] font-bold">
                   {form.name || "Your name"}
@@ -206,6 +197,7 @@ export default function Settings({ onPreview }) {
               </div>
             </div>
 
+            <AvatarPicker value={form.avatar} onChange={value => update("avatar", value)} />
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <TextField
                 label="Display name"
@@ -469,37 +461,16 @@ export default function Settings({ onPreview }) {
           one else belongs to them. This cannot be undone.
         </p>
 
-        <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <TextField
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            value={deletePassword}
-            onChange={(event) => setDeletePassword(event.target.value)}
-            maxLength={128}
-            disabled={deleting}
-          />
+        <div className="mt-4 max-w-sm">
           <TextField
             label='Type "DELETE" to confirm'
             value={deleteConfirm}
-            onChange={(event) => setDeleteConfirm(event.target.value)}
+            onChange={event => setDeleteConfirm(event.target.value)}
             autoComplete="off"
             maxLength={12}
             disabled={deleting}
           />
-        </div>
-
-        <div className="mt-4">
-          <Button
-            type="button"
-            variant="tomato"
-            size="sm"
-            iconLeft={<Trash2 size={17} />}
-            onClick={handleDeleteAccount}
-            disabled={deleting || !deletePassword || !deleteConfirmed}
-          >
-            {deleting ? "Deleting account…" : "Delete account"}
-          </Button>
+          <HoldToDelete enabled={deleteConfirmed} busy={deleting} onComplete={handleDeleteAccount} />
         </div>
 
         <p className="paper-soft mt-4 text-[12px] leading-relaxed">

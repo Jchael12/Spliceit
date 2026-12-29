@@ -618,3 +618,40 @@ html[data-amoled] .appearance-check { color: #000; }
 html[data-amoled] :is(.bg-\[var\(--plop-mustard\)\], .bg-\[var\(--plop-mint\)\], .bg-\[var\(--plop-periwinkle\)\], .bg-\[var\(--plop-bubblegum\)\]) {
   color: #111;
 }
+
+.hold-delete {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  width: min(100%, 320px);
+  overflow: hidden;
+  border: 2px solid #7c1820;
+  border-radius: 14px 11px 15px 12px;
+  background: #bd2732;
+  color: white;
+  font: bold 15px var(--plop-font-body);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.hold-delete:disabled:not([aria-busy="true"]) {
+  opacity: .52;
+  cursor: not-allowed;
+}
+.hold-fill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #711525;
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hold-fill { display: none; }
+}
+html[data-reduce-motion] .hold-fill { display: none; }

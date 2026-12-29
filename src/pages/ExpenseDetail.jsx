@@ -1,3 +1,4 @@
+import { UserAvatar, UserStack } from "../components/UserAvatar";
 import { useImage } from "../components/Media";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -11,8 +12,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  Avatar,
-  AvatarStack,
   Breadcrumb,
   Button,
   ButtonLink,
@@ -121,8 +120,8 @@ export default function ExpenseDetail() {
   );
   const currencyNote = `Amounts are in PHP (${currencySymbol(profile.currency)}).`;
 
-  const participantNames = expense.participants
-    .map((participant) => getUser(participant.userId)?.name)
+  const participantUsers = expense.participants
+    .map((participant) => getUser(participant.userId))
     .filter(Boolean);
 
   const handleDelete = () => {
@@ -314,7 +313,7 @@ export default function ExpenseDetail() {
                     key={share.userId}
                     className="flex items-center gap-3 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-3 last:border-0"
                   >
-                    <Avatar name={member?.name || "Member"} size="sm" />
+                    <UserAvatar user={member} fallback="Member" size="sm" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="paper-ink text-[14px] font-bold">
@@ -385,7 +384,7 @@ export default function ExpenseDetail() {
                   const isEditing = editingCommentId === item.id;
                   return (
                     <li key={item.id} className="flex gap-3">
-                      <Avatar name={author?.name || "Member"} size="sm" />
+                      <UserAvatar user={author} fallback="Member" size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-baseline gap-x-2">
                           <span className="paper-ink text-[13px] font-bold">
@@ -552,7 +551,7 @@ export default function ExpenseDetail() {
               </div>
 
               <div className="mt-4 flex items-center justify-between gap-3">
-                <AvatarStack names={participantNames} max={4} />
+                <UserStack users={participantUsers} max={4} />
                 <BalanceTag value={yourGroupBalance} />
               </div>
 

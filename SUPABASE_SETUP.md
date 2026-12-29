@@ -14,13 +14,13 @@ Supabase Free supplies Postgres, auth, storage, and edge functions. Spliceit use
 
 1. Open **SQL Editor**.
 2. Paste all of `supabase/schema.sql`.
-3. Run it. Then run `supabase/phase8.sql` before deploying the API. Missing shared limits return HTTP 503 on throttled routes.
+3. Run it. Then run `supabase/phase8.sql` before deploying the API. Missing shared limits return HTTP 503 on throttled routes. Existing deployments should apply `supabase/avatars.sql` before deploying avatar support.
 
 This creates:
 
 - `user_states`: one versioned private snapshot per user.
 - `payment_intents`: demo payment requests.
-- `profiles`: display name and private sign-in email for each account. Group members receive display names only.
+- `profiles`: display name, avatar and private sign-in email for each account. Group members receive display names and avatars only.
 - `groups`: one shared document per group with metadata, expenses, settlements and activity. It carries a revision number for conflict checks and a soft-delete timestamp.
 - `group_members`: who can open each shared group. Former members keep history but lose access.
 - RLS enabled on every table, with no public policies. The service-role key bypasses RLS.
@@ -196,7 +196,7 @@ Current protections:
   accounts, so the API does not confirm whether an email exists.
 - Supabase confirmation links can carry temporary tokens in the URL fragment.
   `/login` removes that fragment immediately and does not store those tokens.
-- Group members receive display names only. Sign-in email stays private to its
+- Group members receive display names and avatars only. Sign-in email stays private to its
   owner.
 - API CORS is an allowlist: the app URL and localhost, plus private LAN
   origins outside production. Add custom domains through `CORS_ORIGINS`.

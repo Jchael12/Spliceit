@@ -229,6 +229,7 @@ const normalizeUsers = (incoming) => {
     byId.set(user.id, {
       id: user.id,
       name: user.name || "Friend",
+      avatar: user.avatar || "",
       email: user.email || "",
     });
   }
@@ -448,9 +449,10 @@ export function AppProvider({ children }) {
       users.find((user) => user.id === currentUserId) ?? {
         id: currentUserId,
         name: profile.name,
+        avatar: profile.avatar,
         email: profile.email,
       },
-    [currentUserId, profile.email, profile.name, users],
+    [currentUserId, profile.email, profile.name, profile.avatar, users],
   );
 
   const groupsForUser = useMemo(
@@ -569,6 +571,7 @@ export function AppProvider({ children }) {
         ...previous,
         id: remoteProfile.id,
         name: remoteProfile.name || previous.name,
+        avatar: remoteProfile.avatar ?? previous.avatar,
         email: remoteProfile.email || previous.email,
         currency: "PHP",
       }));
@@ -1242,11 +1245,11 @@ export function AppProvider({ children }) {
   }, []);
 
   const deleteAccount = useCallback(
-    async (password) => {
-      await api.deleteAccount(password);
+    async (confirmation) => {
+      await api.deleteAccount(currentUserId, confirmation);
       logout();
     },
-    [logout],
+    [currentUserId, logout],
   );
 
   const discardLocalChanges = useCallback(() => {
@@ -2179,7 +2182,7 @@ export function AppProvider({ children }) {
       const { email: _ignoredEmail, ...localUpdates } = updates ?? {};
 
       if (auth.mode === "cloud" && getToken()) {
-        await api.updateProfile({ name });
+        await api.updateProfile({ name, avatar: localUpdates.avatar });
       }
 
       setProfile((previous) => ({
@@ -2191,7 +2194,7 @@ export function AppProvider({ children }) {
       }));
       setUsers((previous) =>
         previous.map((user) =>
-          user.id === currentUserId ? { ...user, name } : user,
+          user.id === currentUserId ? { ...user, name, avatar: localUpdates.avatar ?? user.avatar } : user,
         ),
       );
       return name;

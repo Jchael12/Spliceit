@@ -42,6 +42,8 @@ create table if not exists public.groups (
   updated_at timestamptz not null default now()
 );
 
+alter table public.profiles add column if not exists avatar text not null default '';
+
 -- Existing projects created before shared-group revisions need these columns.
 alter table public.groups
   add column if not exists revision integer not null default 1;

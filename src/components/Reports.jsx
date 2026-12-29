@@ -52,7 +52,7 @@ export function DataControls() {
     <div className="flex flex-wrap items-center gap-4">
       <Button size="sm" onClick={exportData}>Download my records</Button>
       <a className="underline" href="/data">Data choices</a>
-      <a className="underline" href="/credits">Open-source credits</a>
+      <a className="underline" href="/credits">Credits &amp; licenses</a>
     </div>
   </section>;
 }

@@ -38,6 +38,7 @@ test("two accounts join, add expenses concurrently and review wallet payments", 
     return {page, id:session.user.id, headers:{ Authorization:"Bearer "+session.token }};
   }
   const a = await account("Ana"), b = await account("Ben");
+  expect((await request.put(base+"/api/profile",{headers:b.headers,data:{name:"Ben",avatar:"Nico"}})).ok()).toBeTruthy();
   const url = base+"/api/groups";
   const put = (actor,doc) => request.put(url,{headers:actor.headers,data:{groups:[doc]}});
   const read = async () => (await (await request.get(url,{headers:a.headers})).json()).groups[0];
@@ -52,6 +53,8 @@ test("two accounts join, add expenses concurrently and review wallet payments", 
   await b.page.goto(link);
   await b.page.getByRole("dialog").getByRole("button",{name:"Join group",exact:true}).click();
   await expect(b.page).toHaveURL(base+"/groups/trip");
+  const shared = (await (await request.get(url,{headers:a.headers})).json()).users.find(user=>user.id===b.id);
+  expect(shared).toEqual({id:b.id,name:"Ben",avatar:"Nico"});
   await expect(a.page.getByText("2 members",{exact:true}).first()).toBeAttached({timeout:3500});
   await a.page.reload();
   await Promise.all([a,b].map(async actor => {
@@ -189,4 +192,84 @@ test("appearance previews, saves to the profile and reverts unsaved changes", as
   await page.reload();
   await expect(root).toHaveAttribute("data-amoled","");
   await expect(page.locator(".plop-surface").first()).toHaveCSS("background-color","rgb(0, 0, 0)");
+});
+
+test("avatar sync and deliberate account deletion on a phone", async ({page,request}) => {
+  test.setTimeout(45000);
+  const data = {name:"Pia",email:"pia@example.com",password:"ExampleTest123!"};
+  const registration = await (await request.post(base+"/api/auth/register",{data})).json();
+  const token = new URL(registration.verificationUrl).searchParams.get("verify");
+  await request.get(base+"/api/auth/verify?token="+token);
+  const session = await (await request.post(base+"/api/auth/login",{data})).json();
+  const headers = {Authorization:"Bearer "+session.token};
+  const accountId = session.user.id;
+  const account = base+"/api/account";
+  expect((await request.delete(account,{headers,data:{accountId,confirmation:"DELET"}})).status()).toBe(400);
+  expect((await request.delete(account,{headers,data:{accountId:"other",confirmation:"DELETE"}})).status()).toBe(400);
+  expect((await request.put(base+"/api/profile",{headers,data:{name:"Pia",avatar:"unavailable"}})).status()).toBe(400);
+  await page.setViewportSize({width:375,height:812});
+  await page.addInitScript(t => {
+    if (!sessionStorage.getItem("initialized")) {
+      localStorage.setItem("splitink.auth.token",t);
+      localStorage.setItem("splitink.help.seen","1");
+      sessionStorage.setItem("initialized","1");
+    }
+  },session.token);
+  await page.goto(base+"/settings");
+  const face = page.getByRole("button",{name:"Choose Rina avatar"});
+  await face.click();
+  await expect(face).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"Use name-based avatar",exact:true}).click();
+  await expect(face).toHaveAttribute("aria-pressed","false");
+  await face.click();
+  await page.getByRole("button",{name:"Save changes",exact:true}).first().click();
+  await expect(page.locator('header [data-avatar="Rina"]')).toBeVisible();
+  await page.reload();
+  await expect(face).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  const input = page.getByLabel('Type "DELETE" to confirm');
+  const hold = page.getByRole("button",{name:"Hold to delete"});
+  await expect(hold).toBeDisabled();
+  await input.fill("DELETE!");
+  await expect(hold).toBeDisabled();
+  await input.fill("delete");
+  await expect(hold).toBeEnabled();
+  const sent = [];
+  page.on("request",r => {if (r.url()===account && r.method()==="DELETE") sent.push(r.postDataJSON());});
+  await hold.scrollIntoViewIfNeeded();
+  const box = await hold.boundingBox();
+  await page.mouse.move(box.x+20,box.y+20);
+  await page.mouse.down();
+  await expect(hold).toContainText("Keep holding");
+  await expect(page.locator(".hold-fill")).not.toHaveCSS("transform","matrix(0, 0, 0, 1, 0, 0)");
+  await page.mouse.move(1,1);
+  await expect(hold).toHaveText("Hold to delete");
+  await page.mouse.up();
+  await hold.focus();
+  await page.keyboard.down("Space");
+  await expect(hold).toContainText("Keep holding");
+  await page.keyboard.up("Space");
+  await expect(hold).toHaveText("Hold to delete");
+  await input.fill("");
+  await expect(hold).toBeDisabled();
+  await input.fill("DELETE");
+  await hold.scrollIntoViewIfNeeded();
+  await hold.hover();
+  const touch = await page.context().newCDPSession(page);
+  const point = await hold.boundingBox();
+  const startTouch = () => touch.send("Input.dispatchTouchEvent",{
+    type:"touchStart", touchPoints:[{x:point.x+30,y:point.y+25}],
+  });
+  await startTouch();
+  await expect(hold).toContainText("Keep holding");
+  await touch.send("Input.dispatchTouchEvent",{type:"touchCancel",touchPoints:[]});
+  await expect(hold).toHaveText("Hold to delete");
+  expect(sent).toEqual([]);
+  const started = Date.now();
+  await startTouch();
+  await expect(page).toHaveURL(base+"/login",{timeout:10000});
+  await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  expect(Date.now()-started).toBeGreaterThanOrEqual(3000);
+  expect(sent).toEqual([{accountId,confirmation:"DELETE"}]);
+  expect((await request.get(base+"/api/auth/me",{headers})).status()).toBe(401);
 });

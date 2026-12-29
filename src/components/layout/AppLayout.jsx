@@ -1,3 +1,4 @@
+import { UserAvatar } from "../UserAvatar";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import {
@@ -10,7 +11,7 @@ import {
   Settings,
   Users,
 } from "lucide-react";
-import { Avatar, Count, IconButton } from "@plop-ui/react";
+import { Count, IconButton } from "@plop-ui/react";
 import { useApp } from "../../context/AppContext";
 import AccountSheet from "../AccountSheet";
 import HelpGuide from "../HelpGuide";
@@ -135,7 +136,7 @@ export default function AppLayout() {
             aria-label="Open account"
             className="flex w-full items-center gap-3 rounded-[14px] border-[2.5px] border-ink bg-[var(--plop-paper)] p-2.5 text-left shadow-[3px_4px_0_var(--plop-shadow)]"
           >
-            <Avatar name={currentUser.name} size="sm" status="online" />
+            <UserAvatar user={currentUser} size="sm" status="online" />
             <span className="min-w-0">
               <span className="paper-ink block truncate text-sm font-bold">
                 {currentUser.name}
@@ -184,7 +185,7 @@ export default function AppLayout() {
               aria-label="Open account"
               className="grid h-10 w-10 place-items-center rounded-full border-[2.5px] border-ink bg-[var(--plop-paper)]"
             >
-              <Avatar name={currentUser.name} size="sm" />
+              <UserAvatar user={currentUser} size="sm" />
             </button>
           </div>
         </header>

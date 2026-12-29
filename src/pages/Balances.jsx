@@ -1,3 +1,4 @@
+import { UserAvatar } from "../components/UserAvatar";
 import { PaymentInbox } from "../components/Sharing";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -13,7 +14,6 @@ import {
   Users,
 } from "lucide-react";
 import {
-  Avatar,
   Button,
   EmptyState,
   Heading,
@@ -223,7 +223,7 @@ export default function Balances() {
                             key={`${transfer.from}-${transfer.to}-${index}`}
                             className="flex flex-wrap items-center gap-2.5 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-3 last:border-0"
                           >
-                            <Avatar name={from?.name || "Payer"} size="sm" />
+                            <UserAvatar user={from} fallback="Payer" size="sm" />
                             <span className="paper-ink min-w-0 flex-1 text-[14px] leading-snug">
                               <strong>{from?.name}</strong>
                               <ArrowRight
@@ -308,7 +308,7 @@ export default function Balances() {
                         key={settlement.id}
                         className="flex flex-wrap items-center gap-2.5 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-3 last:border-0"
                       >
-                        <Avatar name={from?.name || "Payer"} size="sm" />
+                        <UserAvatar user={from} fallback="Payer" size="sm" />
                         <div className="min-w-0 flex-1">
                           <p className="paper-ink m-0 text-[14px] leading-snug">
                             <strong>{from?.name}</strong> paid{" "}

@@ -5,6 +5,8 @@ const SHELL = [
   "/app.html",
   "/theme-init.js",
   "/start.js",
+  "/credits.html",
+  "/legal.css",
   "/fonts/OpenMono-Regular.woff2",
   "/fonts/OpenMono-Bold.woff2",
   "/manifest.webmanifest",
@@ -45,7 +47,7 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     // A legal page or an error response must never replace the offline SPA.
     const shell = url.pathname === "/" || /^\/(dashboard|login|groups|expenses|balances|notifications|settings)(\/|$)/.test(url.pathname);
-    const fallback = shell ? "/app.html" : url.pathname;
+    const fallback = shell ? "/app.html" : url.pathname === "/credits" ? "/credits.html" : url.pathname;
     event.respondWith(
       fetch(request).then(async response => {
         if (response.ok && !response.redirected && !shell && !url.search) {
