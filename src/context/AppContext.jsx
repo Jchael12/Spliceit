@@ -13,6 +13,9 @@ import {
   LOCAL_USER_ID,
   profileToUser,
 } from "../data/initialState";
+import { watchGroups } from "../lib/live";
+import { mergeGroup } from "../lib/merge";
+import { toast } from "@plop-ui/react";
 import { api, clearToken, getToken, setToken } from "../lib/api";
 import {
   addRecurrence,
@@ -76,6 +79,7 @@ const clearSyncDirty = () => {
   }
 };
 
+const BASE_KEY = "spliceit.pending.bases";
 const readGroupDirty = () => {
   try {
     return window.localStorage.getItem(GROUP_DIRTY_KEY) === "1";
@@ -95,6 +99,7 @@ const markGroupDirty = () => {
 const clearGroupDirty = () => {
   try {
     window.localStorage.removeItem(GROUP_DIRTY_KEY);
+    window.sessionStorage.removeItem(BASE_KEY);
   } catch {
     // Memory state still works when storage is unavailable.
   }
@@ -747,8 +752,15 @@ export function AppProvider({ children }) {
         );
       }
 
+      const current = latestGroupDocsRef.current;
+      const live = buildGroupDocs(current.groups, current.expenses, current.settlements, current.activity);
       for (const doc of conflictById.values()) {
-        applySingleGroup(doc, data.users);
+        const local = live.find(item => item.group.id === doc.group.id);
+        if (!local) continue;
+        const base = JSON.parse(fingerprints.get(doc.group.id) ?? "null");
+        const { result, overlap } = mergeGroup(base, local, doc);
+        applySingleGroup(result, data.users);
+        if (overlap) toast.error("Concurrent changes to the same record. Kept the server version. Check your changes.");
       }
 
       if (serverRemoved.size) {
@@ -893,9 +905,9 @@ export function AppProvider({ children }) {
 
     api
       .me()
-      .then(({ user }) => {
+      .then(async ({ user }) => {
         if (!active) return null;
-        if (readSyncDirty()) {
+        if ((readSyncDirty() || readGroupDirty()) && initialState.profile.id !== user.id) {
           setAuth({
             mode: "cloud",
             status: "error",
@@ -904,24 +916,35 @@ export function AppProvider({ children }) {
           });
           return null;
         }
-        const pendingGroups = readGroupDirty()
-          ? pushGroups()
-          : Promise.resolve(null);
-        return pendingGroups
-          .then(() => {
-            if (readGroupDirty()) throw new Error(DIRTY_MESSAGE);
-            return Promise.all([
-              api.getState(),
-              api.listIntents(),
-              api.getGroups(),
-            ]);
-          })
-          .then(([state, intents, groups]) => ({
-            user,
-            state,
-            intents: intents.intents,
-            groups,
-          }));
+        if (readSyncDirty()) {
+          await api.putState(privateSnapshot(initialState));
+          if (!active) return null;
+          clearSyncDirty();
+        }
+        if (readGroupDirty()) {
+          const cached = JSON.parse(sessionStorage.getItem(BASE_KEY) || "null");
+          if (cached?.owner === user.id) {
+            const bases = new Map(cached.changed);
+            const { groups, expenses, settlements, activity } = latestGroupDocsRef.current;
+            for (const doc of buildGroupDocs(groups, expenses, settlements, activity)) {
+              if (!bases.has(doc.group.id)) bases.set(doc.group.id, JSON.stringify(doc));
+            }
+            groupFingerprintsRef.current = bases;
+          }
+          await pushGroups();
+          if (!active) return null;
+          // A conflict schedules a rebased write after React applies the merge.
+          if (readGroupDirty()) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+            if (!active) return null;
+            await pushGroups();
+          }
+          if (readGroupDirty()) throw new Error(DIRTY_MESSAGE);
+        }
+        const [state, intents, groups] = await Promise.all([
+          api.getState(), api.listIntents(), api.getGroups(),
+        ]);
+        return { user, state, intents: intents.intents, groups };
       })
       .then((result) => {
         if (!active || !result) return;
@@ -975,6 +998,7 @@ export function AppProvider({ children }) {
     applyIntentUpdates,
     applyRemoteState,
     bootAttempt,
+    initialState,
     pushGroups,
   ]);
 
@@ -984,6 +1008,22 @@ export function AppProvider({ children }) {
       return undefined;
     }
     if (!groupsPulledRef.current) return undefined;
+
+    // Preserve the common ancestor across a reload during the debounce window.
+    const bases = groupFingerprintsRef.current;
+    const docs = buildGroupDocs(groups, expenses, settlements, activity);
+    const changed = docs.filter(doc => bases.get(doc.group.id) !== JSON.stringify(doc))
+      .map(doc => [doc.group.id, bases.get(doc.group.id) ?? null]);
+    const ids = new Set(groups.map(group => group.id));
+    for (const [id, base] of bases) if (!ids.has(id)) changed.push([id, base]);
+    if (changed.length) {
+      markGroupDirty();
+      try {
+        sessionStorage.setItem(BASE_KEY, JSON.stringify({ owner: currentUserId, changed }));
+      } catch {
+        setStorageError("Keep this tab open until your group changes sync.");
+      }
+    }
 
     const timer = window.setTimeout(() => {
       pushGroups().catch((error) => {
@@ -1004,6 +1044,7 @@ export function AppProvider({ children }) {
     activity,
     expenses,
     groups,
+    currentUserId,
     pushGroups,
     settlements,
   ]);
@@ -1029,6 +1070,7 @@ export function AppProvider({ children }) {
       if (document.visibilityState === "visible") refresh();
     };
 
+    const stopWatching = watchGroups(getToken(), refresh);
     const timer = window.setInterval(refresh, 5000);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
@@ -1036,6 +1078,7 @@ export function AppProvider({ children }) {
 
     return () => {
       active = false;
+      stopWatching();
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("online", refresh);
@@ -1258,6 +1301,7 @@ export function AppProvider({ children }) {
         }
       }
       await pushGroups();
+      if (readGroupDirty()) throw new Error(DIRTY_MESSAGE);
       const [remote, intents, groupsData] = await Promise.all([
         api.getState(),
         api.listIntents(),
@@ -1832,8 +1876,11 @@ export function AppProvider({ children }) {
 
   const recordSettlement = useCallback(
     (input) => {
+      const wallet = ["GCash", "Maya"].includes(input.method);
+      if (wallet && input.from !== currentUserId) throw new Error("Only the payer can submit a wallet payment.");
       const settlement = {
         ...input,
+        ...(wallet ? { review: "pending" } : {}),
         id: makeId("s"),
         groupId: input.groupId,
         from: input.from,
@@ -1845,7 +1892,7 @@ export function AppProvider({ children }) {
       };
 
       setSettlements((previous) => [settlement, ...previous]);
-      addActivity({
+      if (!wallet) addActivity({
         groupId: settlement.groupId,
         userId: currentUserId,
         type: "settlement",
@@ -1854,7 +1901,7 @@ export function AppProvider({ children }) {
         to: settlement.to,
         amount: settlement.amount,
       });
-      notifyGroup(settlement.groupId, {
+      if (!wallet) notifyGroup(settlement.groupId, {
         type: "settlement",
         verb: "added",
         settlementId: settlement.id,
@@ -1870,6 +1917,13 @@ export function AppProvider({ children }) {
     },
     [addActivity, currentUserId, notifyGroup, users],
   );
+
+  const reviewPayment = useCallback((id, review) => {
+    setSettlements(rows => rows.map(row =>
+      row.id === id && row.review === "pending" &&
+      (review === "cancelled" ? row.from : row.to) === currentUserId
+        ? { ...row, review } : row));
+  }, [currentUserId]);
 
   const updateSettlement = useCallback(
     (settlementId, input) => {
@@ -2353,7 +2407,9 @@ export function AppProvider({ children }) {
       isForCurrentUser,
       joinGroupByCode,
       expenses,
-      settlements,
+      reviewPayment,
+      walletPayments: settlements.filter(s => s.review),
+      settlements: settlements.filter(s => !s.review || s.review === "confirmed"),
       activity,
       notifications,
       paymentIntents,
@@ -2407,6 +2463,7 @@ export function AppProvider({ children }) {
     [
       activity,
       addComment,
+      reviewPayment,
       addExpense,
       addGroupMember,
       auth,

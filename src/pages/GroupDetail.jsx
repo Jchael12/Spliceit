@@ -1,3 +1,4 @@
+import { Invite, PaymentInbox } from "../components/Sharing";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -228,8 +229,12 @@ export default function GroupDetail() {
   };
 
   const handleConfirmIntent = (intent) => {
-    confirmPaymentIntent(intent.id);
-    toast.success("Payment marked as paid", { burst: true });
+    try {
+      confirmPaymentIntent(intent.id);
+      toast.success(["GCash", "Maya"].includes(intent.method) ? "Awaiting recipient confirmation" : "Payment marked as paid");
+    } catch (error) {
+      toast.error(error.message);
+    }
   };
 
   return (
@@ -273,6 +278,7 @@ export default function GroupDetail() {
             <p className="soft mt-2 max-w-2xl text-[15px] leading-relaxed">
               {group.description || "A shared place for this group's bills."}
             </p>
+            <PaymentInbox groupId={group.id} />
             {group.joinCode ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="soft text-[12px]">Join code</span>
@@ -287,6 +293,7 @@ export default function GroupDetail() {
                 >
                   Copy
                 </Button>
+                <Invite code={group.joinCode} />
               </div>
             ) : null}
             <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -578,6 +585,7 @@ export default function GroupDetail() {
                                 variant="mint"
                                 size="sm"
                                 iconLeft={<HandCoins size={14} />}
+                                disabled={transfer.from !== currentUserId}
                                 onClick={() => openPayment(transfer)}
                               >
                                 Pay
@@ -627,7 +635,7 @@ export default function GroupDetail() {
                             <span className="paper-ink text-sm font-bold">
                               {money(settlement.amount)}
                             </span>
-                            <div className="flex items-center gap-1">
+                            {settlement.review ? <strong>Confirmed</strong> : <div className="flex items-center gap-1">
                               <Button
                                 variant="plain"
                                 size="sm"
@@ -644,7 +652,7 @@ export default function GroupDetail() {
                               >
                                 <Trash2 size={14} />
                               </Button>
-                            </div>
+                            </div>}
                           </li>
                         );
                       })}

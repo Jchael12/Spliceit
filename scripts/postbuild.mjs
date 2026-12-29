@@ -14,3 +14,7 @@ try {
 }
 
 await rename(from, to);
+
+if (process.env.SPLICEIT_CHECK_LIVE === "1") {
+  await import("./check-live.mjs");
+}

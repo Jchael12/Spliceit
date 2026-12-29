@@ -1,3 +1,4 @@
+import { PaymentInbox } from "../components/Sharing";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -115,6 +116,7 @@ export default function Balances() {
 
   return (
     <>
+      <PaymentInbox />
       <PageHeader
         eyebrow="The honest ledger"
         title="Balances"
@@ -253,6 +255,7 @@ export default function Balances() {
                                 variant="mint"
                                 size="sm"
                                 iconLeft={<Send size={14} />}
+                                disabled={transfer.from !== currentUserId}
                                 onClick={() => openPayment(transfer, group)}
                               >
                                 Pay
@@ -325,7 +328,7 @@ export default function Balances() {
                         <span className="paper-soft shrink-0 text-[11px]">
                           {relativeTime(settlement.date)}
                         </span>
-                        <div className="flex flex-wrap items-center gap-1">
+                        {settlement.review ? <strong>Confirmed</strong> : <div className="flex flex-wrap items-center gap-1">
                           {settlement.from === currentUserId && group ? (
                             <Button
                               variant="mint"
@@ -361,7 +364,7 @@ export default function Balances() {
                           >
                             <Trash2 size={14} />
                           </Button>
-                        </div>
+                        </div>}
                       </li>
                     );
                   })}

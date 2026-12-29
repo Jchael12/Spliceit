@@ -1,3 +1,5 @@
+import { stream, publish } from "../server/live.js";
+import { validWalletChanges } from "../server/wallet.js";
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,7 +41,7 @@ if (IS_PRODUCTION && !CONFIGURED_WEBHOOK_SECRET) {
 const WEBHOOK_SECRET = CONFIGURED_WEBHOOK_SECRET || randomBytes(32).toString('hex');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(HERE, 'data');
+const DATA_DIR = process.env.SPLICEIT_DATA_DIR || path.join(HERE, 'data');
 const DB_FILE = path.join(DATA_DIR, 'splitink.json');
 
 const CORS_BASE_HEADERS = {
@@ -466,6 +468,9 @@ async function handlePutGroups(req, res, user) {
           continue;
         }
 
+        if (!validWalletChanges(existing.data, doc, user.id)) {
+          throw new HttpError(403, "Invalid wallet payment or reviewer");
+        }
         doc.group.revision = expectedRevision + 1;
         doc.group.joinCode = existing.joinCode;
         doc.group.createdBy = existing.createdBy;
@@ -479,6 +484,9 @@ async function handlePutGroups(req, res, user) {
         continue;
       }
 
+      if (!validWalletChanges(null, doc, user.id)) {
+        throw new HttpError(403, "Invalid wallet payment or reviewer");
+      }
       if (!doc.group.memberIds.includes(user.id)) {
         removedIds.add(groupId);
         continue;
@@ -516,6 +524,7 @@ async function handlePutGroups(req, res, user) {
     }
   });
 
+  await publish(saved);
   send(res, 200, {
     ok: true,
     groups: saved,
@@ -572,6 +581,7 @@ async function handleJoinGroup(req, res, user) {
     joined = doc;
   });
 
+  await publish([joined]);
   send(res, 200, {
     group: joined,
     users: profilesForUser(user),
@@ -633,6 +643,7 @@ async function handleAddGroupMember(req, res, user, groupId) {
     updated = doc;
   });
 
+  await publish([updated]);
   send(res, 200, {
     group: updated,
     users: profilesForUser(user),
@@ -1066,6 +1077,11 @@ async function requestHandler(req, res) {
       return;
     }
 
+    if (pathname === '/api/groups/live' && method === 'GET') {
+      const user = requireAuth(req);
+      await stream(res, user.id);
+      return;
+    }
     if (pathname === '/api/groups' && method === 'GET') {
       const user = requireAuth(req);
       await handleGetGroups(res, user);

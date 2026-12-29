@@ -4,6 +4,11 @@ import App from "./App";
 import { AppProvider } from "./context/AppContext";
 import "./index.css";
 
+const invite = new URLSearchParams(location.search).get("join");
+if (location.pathname === "/groups" && /^[a-z0-9-]{4,12}$/i.test(invite || "")) {
+  sessionStorage.setItem("spliceit.invite", invite);
+}
+
 createRoot(document.getElementById("root")).render(
   <StrictMode>
     <AppProvider>

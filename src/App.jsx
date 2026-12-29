@@ -135,7 +135,7 @@ export default function App() {
                 }
               >
                 <Route index element={<Navigate to="/dashboard" replace />} />
-                <Route path="dashboard" element={<Dashboard />} />
+                <Route path="dashboard" element={sessionStorage.getItem("spliceit.invite") ? <Navigate to="/groups" replace /> : <Dashboard />} />
                 <Route path="groups" element={<Groups />} />
                 <Route path="groups/:groupId" element={<GroupDetail />} />
                 <Route

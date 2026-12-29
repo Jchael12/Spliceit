@@ -77,7 +77,7 @@ export default function AppLayout() {
     }
     if (seen) return;
 
-    setHelpOpen(true);
+    if (!sessionStorage.getItem("spliceit.invite")) setHelpOpen(true);
     try {
       window.localStorage.setItem(HELP_KEY, "1");
     } catch {

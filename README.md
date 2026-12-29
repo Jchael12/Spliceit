@@ -182,3 +182,23 @@ server/              Node auth, state, shared group and payment API
 supabase/            Postgres schema for the Vercel API
 api/                 Vercel function entry and Supabase API router
 ```
+
+## Collaboration checks
+
+Use the group’s **Invite via QR** action to copy or scan a join link.
+Anyone with the link can join after signing in and confirming the code.
+Group changes trigger an authenticated event stream backed by Supabase
+Broadcast in production and in-process notifications locally. Five-second
+polling covers missed events. Concurrent changes to separate records merge.
+If two people change the same record, the saved version wins and the other
+editor sees a warning.
+
+GCash and Maya submissions record transfers made outside Spliceit. Pending
+payments appear in Balances and the group. Only the recipient can confirm
+or dispute, and only the payer can cancel a pending submission. Only confirmed
+wallet payments affect balances. Existing historical entries remain counted.
+
+Run `npx playwright install chromium` once, then `npm run test:e2e` for the
+two-account browser flow. The test starts loopback servers with temporary
+storage. Set `SPLICEIT_CHECK_LIVE=1` during a staged build to verify a
+Supabase broadcast on a random topic using server-side credentials.

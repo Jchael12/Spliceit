@@ -10,7 +10,7 @@ import {
 } from "@plop-ui/react";
 import Modal from "./ui/Modal";
 import { useApp } from "../context/AppContext";
-import { safeHttpUrl } from "../lib/format";
+import { safeHttpUrl, todayISO } from "../lib/format";
 
 const METHODS = [
   { value: "GCash", label: "GCash" },
@@ -27,7 +27,7 @@ const STATUS_TONES = {
 };
 
 export default function PaymentSheet({ open, onClose, transfer, group }) {
-  const { createPaymentIntent, confirmPaymentIntent, getUser, money } = useApp();
+  const { recordSettlement, createPaymentIntent, confirmPaymentIntent, getUser, money } = useApp();
   const [method, setMethod] = useState("GCash");
   const [note, setNote] = useState("");
   const [intent, setIntent] = useState(null);
@@ -51,6 +51,7 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
 
   if (!open || !transfer || !group) return null;
 
+  const wallet = ["GCash", "Maya"].includes(method);
   const payer = getUser(transfer.from)?.name ?? "Payer";
   const receiver = getUser(transfer.to)?.name ?? "Receiver";
   const checkoutUrl = safeHttpUrl(intent?.checkoutUrl);
@@ -59,6 +60,13 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
     event.preventDefault();
     setError("");
     try {
+      if (wallet) {
+        if (!group.memberIds.includes(transfer.to)) throw new Error("Choose an active recipient.");
+        recordSettlement({ ...transfer, groupId: group.id, method, note, date: todayISO() });
+        toast.success("Awaiting recipient confirmation");
+        onClose?.();
+        return;
+      }
       const created = createPaymentIntent({
         groupId: group.id,
         from: transfer.from,
@@ -94,9 +102,8 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
       description={`${group.emoji} ${group.name}`}
     >
       <div className="grid gap-4">
-        <Callout title="Demo payment request" tone="warn" buddy={false}>
-          Demo payment request. No money moves. Confirm only after you pay in
-          the app.
+        <Callout title={wallet ? "Confirm a transfer" : "Demo payment request"} tone="warn" buddy={false}>
+          {wallet ? "Pay in your wallet first. Balances change when the recipient confirms receipt." : "No money moves here. Mark paid only after paying separately."}
         </Callout>
 
         <div className="paper-ink rounded-[16px] border-[2.5px] border-ink bg-[var(--plop-paper)] p-4">
@@ -181,7 +188,7 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
               variant="mint"
               className="min-h-12 w-full"
             >
-              Create payment request
+              {wallet ? "Submit for confirmation" : "Create payment request"}
             </Button>
           </form>
         )}

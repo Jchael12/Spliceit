@@ -1,3 +1,5 @@
+import { stream, publish } from "../server/live.js";
+import { validWalletChanges } from "../server/wallet.js";
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   BODY_LIMIT_BYTES,
@@ -954,6 +956,7 @@ async function readGroupDocument(groupId) {
 }
 
 async function groupResponse(user, doc) {
+  await publish([doc], SUPABASE_URL, SERVICE_KEY);
   return {
     group: doc,
     users: await listProfilesForUser(user),
@@ -1597,6 +1600,9 @@ async function handlePutGroups(req, res, user) {
         continue;
       }
 
+      if (!validWalletChanges(existing.data, doc, user.id)) {
+        throw new HttpError(403, "Invalid wallet payment or reviewer");
+      }
       const savedDoc = await updateGroupRow(
         groupId,
         doc,
@@ -1623,6 +1629,9 @@ async function handlePutGroups(req, res, user) {
       continue;
     }
 
+    if (!validWalletChanges(null, doc, user.id)) {
+      throw new HttpError(403, "Invalid wallet payment or reviewer");
+    }
     if (!doc.group.memberIds.includes(user.id)) {
       removedIds.add(groupId);
       continue;
@@ -1685,6 +1694,7 @@ async function handlePutGroups(req, res, user) {
     removedIds.add(groupId);
   }
 
+  await publish(saved, SUPABASE_URL, SERVICE_KEY);
   send(res, 200, {
     ok: true,
     groups: saved,
@@ -1888,6 +1898,11 @@ export default async function handler(req, res) {
       return;
     }
 
+    if (path === "groups/live" && method === "GET") {
+      const user = await verifyToken(req);
+      await stream(res, user.id, SUPABASE_URL, SERVICE_KEY);
+      return;
+    }
     if (path === "groups" && method === "GET") {
       const user = await verifyToken(req);
       await handleGetGroups(res, user);

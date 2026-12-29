@@ -8,18 +8,22 @@
     "dev": "vite --host 0.0.0.0",
     "server": "node server/index.js",
     "test": "node --test",
+    "test:e2e": "playwright test e2e --output=/tmp/spliceit-results",
     "build": "vite build && node scripts/postbuild.mjs && node scripts/build-backdrop.mjs",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
     "@plop-ui/fonts": "^0.5.1",
     "@plop-ui/react": "^0.14.0",
+    "@supabase/realtime-js": "^2.121.0",
     "lucide-react": "^1.74.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.0",
     "tailwindcss": "^4.3.5",

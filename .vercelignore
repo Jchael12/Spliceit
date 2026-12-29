@@ -1,0 +1,7 @@
+.aws
+.agents
+.codex
+.env*
+server/data
+node_modules
+dist

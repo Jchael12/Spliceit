@@ -44,6 +44,7 @@ export default function SettleUpForm({
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO());
   const [method, setMethod] = useState("Bank transfer");
+  const wallet = ["GCash", "Maya"].includes(method);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
 
@@ -68,7 +69,7 @@ export default function SettleUpForm({
     setMethod(settlement?.method || "Bank transfer");
     setNote(settlement?.note || "");
     setError("");
-  }, [settlement, preset, defaultGroupId, formGroups]);
+  }, [settlement?.id, preset?.groupId, defaultGroupId, formGroups[0]?.id]);
 
   const group = formGroups.find((item) => item.id === groupId);
   const partyIds = useMemo(
@@ -130,6 +131,10 @@ export default function SettleUpForm({
       return;
     }
 
+    if (wallet && (from !== currentUserId || !group.memberIds.includes(to))) {
+      setError("Submit your own payment to an active group member.");
+      return;
+    }
     const input = {
       groupId: group.id,
       from,
@@ -149,7 +154,7 @@ export default function SettleUpForm({
 
     const result = recordSettlement(input);
     toast.success(
-      `${result.fromName} paid ${result.toName} successfully`,
+      wallet ? "Awaiting recipient confirmation" : `${result.fromName} paid ${result.toName} successfully`,
       { burst: true },
     );
     onDone?.(result.settlement);
@@ -210,7 +215,7 @@ export default function SettleUpForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <Select
           label="Method"
-          options={METHODS}
+          options={settlement ? METHODS.filter(m => !["GCash","Maya"].includes(m.value)) : METHODS}
           value={method}
           onValueChange={setMethod}
         />
@@ -236,11 +241,11 @@ export default function SettleUpForm({
           iconLeft={<Send size={18} />}
           buddy="peek"
         >
-          {submitLabel}
+          {wallet ? "Submit for confirmation" : submitLabel}
         </Button>
         <span className="paper-soft inline-flex items-center gap-1.5 text-[12px]">
           <HandCoins size={15} aria-hidden="true" />
-          This updates everyone&apos;s balance right away.
+          {wallet ? "Pay in your wallet first. Balances change after receipt is confirmed." : "This updates everyone's balance right away."}
         </span>
       </div>
     </form>

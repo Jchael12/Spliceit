@@ -22,8 +22,14 @@ export default function Groups() {
   } = useApp();
   const [query, setQuery] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [joinOpen, setJoinOpen] = useState(false);
-  const [joinCode, setJoinCode] = useState("");
+  const invite = sessionStorage.getItem("spliceit.invite");
+  const [joinOpen, setJoinOpen] = useState(Boolean(invite));
+  const [joinCode, setJoinCode] = useState(invite || "");
+  function closeJoin() {
+    sessionStorage.removeItem("spliceit.invite");
+    setJoinOpen(false);
+    if (invite) navigate("/groups", { replace: true });
+  }
   const [joinError, setJoinError] = useState("");
   const [joinBusy, setJoinBusy] = useState(false);
 
@@ -34,7 +40,7 @@ export default function Groups() {
     try {
       const group = await joinGroupByCode(joinCode);
       if (!group) throw new Error("That join code did not open a group.");
-      setJoinOpen(false);
+      closeJoin();
       setJoinCode("");
       toast.success(`Joined ${group.name}`, { burst: true });
       navigate(`/groups/${group.id}`);
@@ -161,7 +167,7 @@ export default function Groups() {
 
       <Modal
         open={joinOpen}
-        onClose={() => setJoinOpen(false)}
+        onClose={closeJoin}
         title="Join a group"
         description="Ask a member for the six-character code from their group page."
         size="sm"
