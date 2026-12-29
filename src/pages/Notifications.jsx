@@ -217,7 +217,7 @@ function NotificationList({ notifications, ctx, onMarkRead, emptyText }) {
                 </div>
               </div>
 
-              <Avatar name={actor?.name || "SplitInk"} size="sm" />
+              <Avatar name={actor?.name || "Spliceit"} size="sm" />
             </li>
           );
         })}

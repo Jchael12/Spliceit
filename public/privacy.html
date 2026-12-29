@@ -17,7 +17,7 @@
       <header>
         <p class="brand">Spliceit</p>
         <h1>Privacy Policy</h1>
-        <p class="meta">Last updated: December 15, 2026</p>
+        <p class="meta">Updated December 29, 2026</p>
       </header>
 
       <p>
@@ -25,7 +25,9 @@
         <a href="https://spliceit-app.vercel.app/">spliceit-app.vercel.app</a>.
         This policy explains what information we collect, why we collect it,
         how we protect it, and the choices you have. In this policy, “we”, “us”
-        and “our” mean Spliceit.
+        and “our” mean Spliceit. Contact the operator at
+        <a href="mailto:jhonmichaelabbas0712@gmail.com">jhonmichaelabbas0712@gmail.com</a>.
+        See <a href="/data">your data choices</a> for practical instructions.
       </p>
 
       <h2>1. Information we collect</h2>
@@ -56,8 +58,9 @@
           settlements and payment request records.
         </li>
         <li>
-          Receipt images you choose to attach to an expense. Receipts are stored
-          with the expense and are visible to members of that group.
+          Optional receipts, payment proofs, wallet QR images, bill items and recent edit history.
+          Receipt recognition runs in your browser. You can correct the suggested entries.
+          Uploaded images and saved details are shared with the group, including future members.
         </li>
         <li>
           Preferences such as currency, theme and notification settings.
@@ -72,15 +75,19 @@
           standard server logs.
         </li>
         <li>
-          A sign-in token, theme choice, unsynced local changes and notification
-          baseline stored in your browser’s local storage. We do not use
+          New hosted sign-ins use essential Secure, HttpOnly cookies for access and renewal.
+          Access cookies last up to one hour and renewal cookies up to seven days from issue or renewal.
+          Older sessions may still use local tokens until sign-out. Your browser caches app files,
+          account and group data, preferences, invitation codes, sync changes and notification state.
+          These may remain until replaced or site data is cleared. We do not use
           advertising cookies or third-party analytics.
         </li>
       </ul>
 
       <h3>Payments</h3>
       <p>
-        Payment requests in Spliceit are demo records. We do not collect card
+        Wallet submissions are records of external payments. If you add a proof
+        or QR image it may contain a name, phone number or transaction reference. We do not collect card
         numbers, bank credentials, GCash or Maya credentials, and no money moves
         through Spliceit.
       </p>
@@ -109,7 +116,11 @@
         Other members of a shared group can see your display name, the groups
         you share, expenses and splits, comments, settlements, activity and any
         receipts attached to shared expenses. Your sign-in email address is not
-        shown to other group members.
+        shown on your shared profile. An owner who enters an email to invite
+        someone can learn whether it is registered. Invitees see the group name.
+        Anyone with a join code or link can join and access the shared history.
+        Members may download copies. Amounts and suggested splits are calculated
+        from the entries you provide. You decide whether to accept or correct them.
       </p>
 
       <h2>4. Service providers and sharing</h2>
@@ -118,7 +129,8 @@
         advertising. We share data only with providers that help run Spliceit:
       </p>
       <ul>
-        <li><strong>Supabase</strong> for authentication and database storage.</li>
+        <li><strong>Supabase</strong> for authentication, private file storage, group sync and database storage.</li>
+        <li>Your browser’s push provider for optional payment reminders. Enabling push stores a subscription endpoint and public encryption parameters. Disable push in Settings to remove the subscription. A generic reminder may appear on a locked screen.</li>
         <li><strong>Vercel</strong> for application hosting and server logs.</li>
         <li><strong>Google</strong> when you choose Google Sign-In.</li>
         <li><strong>Brevo</strong> for transactional email delivery when configured.</li>
@@ -138,7 +150,10 @@
         completely secure, so we cannot promise absolute security.
       </p>
       <p>
-        We keep your account and content until you delete them. When you delete
+        We keep active records while needed for the account and shared ledgers.
+        Removing a group hides it from members. Deleted group rows and detached image files
+        may remain in restricted storage. There is no guaranteed automatic purge interval.
+        Contact us for removal requests. When you delete
         your account, we remove your account and profile. Shared group records
         may remain so other members’ balances stay correct; your name may remain
         as a former member on those records. Backups and server logs may persist
@@ -147,7 +162,7 @@
 
       <h2>6. Your choices and rights</h2>
       <ul>
-        <li>Correct your name, currency and notification preferences in Settings.</li>
+        <li>Correct your name and notification preferences in Settings.</li>
         <li>Delete your account in Settings. If you signed in with Google and cannot complete deletion, contact us.</li>
         <li>Turn off browser notifications in Settings or your browser.</li>
         <li>Clear local data by signing out or clearing this site’s storage.</li>
@@ -186,8 +201,10 @@
       </p>
 
       <footer>
-        <a href="/privacy">Privacy Policy</a>
-        <a href="/terms">Terms of Service</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+        <a href="/data">Data choices</a>
+        <a href="/credits">Credits</a>
         <a href="/login">Back to Spliceit</a>
       </footer>
     </main>

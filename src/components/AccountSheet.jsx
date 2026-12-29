@@ -82,7 +82,7 @@ export default function AccountSheet({ open, onClose }) {
       open={open}
       onClose={onClose}
       title="Account"
-      description="Your SplitInk account and cloud sync."
+      description="Your Spliceit account and cloud sync."
       size="sm"
     >
       {storageError ? (
@@ -171,7 +171,7 @@ export default function AccountSheet({ open, onClose }) {
       </div>
 
       <Callout title="PHP only" tone="info" buddy={false} className="mt-5">
-        Amounts use Philippine pesos. No real money moves through SplitInk.
+        Amounts use Philippine pesos. No real money moves through Spliceit.
       </Callout>
     </Modal>
   );

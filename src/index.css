@@ -464,3 +464,13 @@ textarea {
     z-index: 50;
   }
 }
+
+.splice-report { display: none; }
+@media print {
+  body:has(.splice-report) > :not(.splice-report) {display:none!important}
+  .splice-report { display:block; color:black; background:white; font:12pt sans-serif; }
+  .splice-report table {width:100%;border-collapse:collapse;margin-top:1rem}
+  .splice-report td {padding:6pt;border-bottom:1px solid #ccc;overflow-wrap:anywhere}
+  .splice-report tr:first-child {font-weight:bold}
+  .splice-report tr {break-inside:avoid}
+}

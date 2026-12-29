@@ -1,3 +1,4 @@
+import Invitations from "../components/Invitations";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { LogIn, Plus, Search } from "lucide-react";
@@ -70,6 +71,7 @@ export default function Groups() {
 
   return (
     <>
+      <Invitations />
       <PageHeader
         eyebrow="Shared notebooks"
         title="Groups"

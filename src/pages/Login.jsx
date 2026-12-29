@@ -168,6 +168,7 @@ export default function Login() {
     if (searchParams.get("oauth") !== "1") return;
     oauthHandledRef.current = true;
 
+    const refreshToken = new URLSearchParams(window.location.hash.slice(1)).get("refresh_token");
     const { accessToken, error } = readOAuthHash(window.location.hash);
     // Drop the session tokens before they can reach history or a screenshot.
     window.history.replaceState(null, "", "/login");
@@ -183,7 +184,7 @@ export default function Login() {
 
     setSubmitError(null);
     setGoogleBusy(true);
-    completeGoogleAuth(accessToken)
+    completeGoogleAuth(accessToken, refreshToken)
       .then(() => {
         toast.success("Signed in with Google", { burst: true });
         navigate("/dashboard", { replace: true });
@@ -423,7 +424,7 @@ export default function Login() {
       await requestPasswordReset(email);
       setNoticeTitle("Password reset");
       setNotice(
-        `If ${email} has a SplitInk account, a reset link is on its way. Check the inbox and spam folder.`,
+        `If ${email} has a Spliceit account, a reset link is on its way. Check the inbox and spam folder.`,
       );
       setRecoveryStep(null);
       toast.success("Reset request sent");
@@ -710,7 +711,7 @@ export default function Login() {
                         onClick={handleGoogle}
                       />
                       <p className="text-center text-[12px] leading-snug paper-soft">
-                        New here? Google creates your account on the first try.
+                        By creating an account you agree to the <a className="underline" href="/terms">terms</a>. Review <a className="underline" href="/data">how your records are shared</a>.
                       </p>
                     </div>
                     <p className="auth-fields__legend">New account details</p>
@@ -797,7 +798,7 @@ export default function Login() {
 
         <p className="paper-soft mt-2 text-center text-[12px]">
           <a
-            href="/"
+            href="/welcome"
             className="font-bold underline underline-offset-2"
           >
             What is Spliceit?

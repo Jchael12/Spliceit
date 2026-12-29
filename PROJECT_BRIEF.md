@@ -1,19 +1,19 @@
-# SplitInk Project Brief
+# Spliceit Project Brief
 
 ## Purpose
 
-SplitInk is a mobile-first bill-splitting app for groups. It keeps groups, expenses, balances, settlements, activity, and notifications in one paper-themed workspace.
+Spliceit is a mobile-first bill-splitting app for groups. It keeps groups, expenses, balances, settlements, activity, and notifications in one paper-themed workspace.
 
 Every amount is Philippine peso (PHP). Other currencies are not supported.
 
 ## Current status
 
 - Phases 0–7 are implemented.
-- Phase 8 scope is not defined in the repository.
+- Phase 8 covers private beta readiness. See the release gates below.
 - Deployed on Vercel Free at `https://spliceit-app.vercel.app`.
 - Supabase Free provides Auth and Postgres. Brevo sends confirmation and password-reset mail.
 - Email verification, sign-in, and password reset are implemented.
-- `npm test`: 27/27 passing.
+- `npm test`: run before release alongside `npm run test:e2e`.
 - `npm run build`: passing.
 - API, auth, state sync, signed webhook, and payment intent smoke tests passed.
 - Security audit completed: receipt XSS blocked, strict CSP, no-store API responses, bounded inputs, throttled member lookup, trusted-proxy rate-limit keys, production-only CORS LAN origins, and faster shared sync.
@@ -46,7 +46,7 @@ Notes:
 
 ### Functional
 
-- Shared groups: create, edit, delete, add registered member, remove member, restore member, join by code.
+- Shared groups: create, edit, delete, invite registered member, remove member, restore member, join by code.
 - Expenses: create, edit, delete, comments, edit comment, delete comment.
 - Splits: equal, exact amount, percentage, weighted shares.
 - Extras: recurrence, client-side receipt photos.
@@ -68,10 +68,10 @@ Notes:
 - `viewport-fit=cover`, safe-area padding, and 16 px inputs to avoid iOS zoom.
 - PHP-only formatting across UI, tests, and server validation.
 - Local state capped at 4 MB.
-- Receipt photo capped at 300 KB each and 2 MB total.
+- Hosted JPEG uploads are capped at 300 KiB each.
 - Visible banner when device storage cannot save.
 - Cloud sync writes are debounced 600 ms.
-- Shared groups and notifications refresh every 10 seconds while the app is visible, plus on focus, tab return, and network recovery.
+- Shared groups and notifications use live events and refresh every five seconds while the app is visible, plus on focus, tab return, and network recovery.
 - Payment intents refresh from server every 30 seconds.
 - Polling stops while the tab is hidden to save battery and free-tier quota.
 - No real money movement.
@@ -120,7 +120,7 @@ AppContext (single client store)
 | `src/lib/format.js` | PHP money, dates, receipts, payment methods |
 | `src/lib/describe.js` | Activity and notification text |
 | `src/lib/insights.js` | Dashboard insights |
-| `src/lib/api.js` | Bearer-token API client |
+| `src/lib/api.js` | Cookie renewal and local bearer API client |
 | `src/pages/` | Routed screens |
 | `src/components/` | Shared UI, forms, sheets, cards |
 | `public/` | PWA manifest, icons, service worker |
@@ -144,7 +144,7 @@ Keys:
 
 - `splitink.state.v3`: private app state plus a local cache of shared groups.
 - `splitink.sync.dirty`: unsynced local edits.
-- `splitink.auth.token`: bearer token.
+- `splitink.auth.token`: hosted cookie marker or local/legacy bearer token.
 - `splitink.theme`: theme preference.
 - `splitink.help.seen`: first-run guide flag.
 
@@ -214,7 +214,7 @@ Open the URL printed by Vite. Use the LAN URL for phone testing. Example: `http:
 
 ### Vercel deployment
 
-`vercel.json` builds Vite into `dist` and rewrites client routes to `/index.html`.
+`vercel.json` builds Vite into `dist` and rewrites client routes to `/app.html`.
 The phone opens the public HTTPS URL. No LAN setup is needed.
 
 ```bash
@@ -254,31 +254,16 @@ Webhook signature header: `x-payment-signature: sha256=<HMAC_SHA256(rawBody)>`.
 - Settings has Clear my data, theme, surface, profile, and notification preferences.
 - Removed members keep historical balances visible on Balances and can be restored.
 
-## Before Phase 8
+## Phase 8 release gates
 
-Decide these items first:
+Keep Vercel and Supabase, state version 3, PHP and external wallet transfers.
+No gateway checkout is included. Preserve legacy storage keys and inline receipts.
 
-1. Phase 8 goal and acceptance criteria.
-2. Whether backend must leave demo status.
-3. Whether join codes should become per-account invite delivery.
-4. Whether real payment gateway integration is allowed.
-5. Deployment target, HTTPS, and reverse proxy.
-6. Migration plan from state version 3.
-7. Device test checklist for final sign-off.
+1. Apply both SQL files in [setup order](SUPABASE_SETUP.md). Verify the schema and private bucket. Record a database backup and a separate private media recovery plan before enabling cleanup.
+2. Run `npm test`, `npm run build` and `npm run test:e2e`. Check the preview build with `SPLICEIT_CHECK_LIVE=1`. Verify health, a permitted request and a denied maintenance request.
+3. Use a test account with existing version 3 groups, balances and receipts. Compare totals and access before and after signing out, renewing and reconnecting. Confirm concurrent edits survive.
+4. On Android Chrome and installed iPhone Safari PWA, test sign-in, invitations, receipt capture, OCR correction, wallet review, push delivery, downloads, offline launch and reconnection. Record OS and browser versions.
+5. Verify Brevo confirmation, reset and old session behavior across two devices. Confirm Google branding in [the verification checklist](GOOGLE_VERIFICATION.md). Verify account deletion with a disposable account and a second group member.
+6. Review preview results before production promotion. Confirm the production health endpoint, daily maintenance logs and API error rates. On regression restore the previous Vercel deployment and leave additive SQL in place.
 
-Known demo limits:
-
-- Shared groups use join codes and registered account emails; there is no per-account invite inbox.
-- Provider links open provider homepages, not real checkout sessions.
-- JSON file DB is single-process and demo-grade.
-- Email verification and password reset use Supabase Auth plus Brevo. The
-  Supabase built-in mailer is rate-limited; friend testing needs the Brevo path
-  or custom SMTP.
-- Rate limits are in memory per serverless instance. Strong protection needs
-  Redis or Vercel WAF.
-- Bearer tokens live in `localStorage`. Production hardening should move them
-  to HttpOnly cookies and add refresh-token rotation.
-- Password reset does not revoke other active sessions.
-- Webhook secret is random per start in development.
-- Vercel private state is per user; groups sync through shared group documents.
-- Free Supabase projects pause after one week of inactivity.
+A release passes when these checks have evidence, balances match and no unresolved data loss or access failures remain. Offline installation caches the shell. Account verification and shared writes still require connectivity.

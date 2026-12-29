@@ -6,7 +6,7 @@ export function watchGroups(token, refresh) {
   async function connect() {
     try {
       const response = await fetch("/api/groups/live", {
-        signal, headers: { Authorization: "Bearer " + token },
+        signal, headers: token === "cookie" ? {} : { Authorization: "Bearer " + token },
       });
       if (!response.ok) return;
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();

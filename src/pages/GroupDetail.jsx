@@ -1,3 +1,5 @@
+import { Reports } from "../components/Reports";
+import { WalletCodes } from "../components/Media";
 import { Invite, PaymentInbox } from "../components/Sharing";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -166,19 +168,9 @@ export default function GroupDetail() {
       }
     : { groupId: group.id };
 
-  const expenseCategories = useMemo(
-    () =>
-      Array.from(new Set(groupExpenses.map((expense) => expense.category))).sort(),
-    [groupExpenses],
-  );
-  const expensePayers = useMemo(
-    () =>
-      activeMembers.filter((member) =>
-        groupExpenses.some((expense) => expense.paidBy === member.id),
-      ),
-    [activeMembers, groupExpenses],
-  );
-  const filteredExpenses = useMemo(() => {
+  const expenseCategories = Array.from(new Set(groupExpenses.map(expense=>expense.category))).sort();
+  const expensePayers = activeMembers.filter(member=>groupExpenses.some(expense=>expense.paidBy===member.id));
+  const filteredExpenses = (() => {
     const query = expenseSearch.trim().toLowerCase();
     const rows = groupExpenses.filter((expense) => {
       if (expenseCategory !== "all" && expense.category !== expenseCategory) return false;
@@ -194,7 +186,7 @@ export default function GroupDetail() {
       return new Date(b.date) - new Date(a.date);
     });
     return rows;
-  }, [expenseCategory, expensePayer, expenseSearch, expenseSort, groupExpenses]);
+  })();
 
   const handleDelete = () => {
     const confirmed = window.confirm(
@@ -330,7 +322,7 @@ export default function GroupDetail() {
           >
             Settle up
           </Button>
-          <Menu
+          {canDeleteGroup && <Menu
             label="Group actions"
             icon={<MoreHorizontal size={21} />}
             align="end"
@@ -357,10 +349,12 @@ export default function GroupDetail() {
                   ]
                 : []),
             ]}
-          />
+          />}
         </div>
       </div>
 
+      <WalletCodes group={group} />
+      <Reports group={group} />
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Group total"
@@ -490,7 +484,7 @@ export default function GroupDetail() {
                 <EmptyState>
                   {groupExpenses.length
                     ? "No expenses match these filters."
-                    : "No expenses yet. Add the first bill and SplitInk will do the maths."}
+                    : "No expenses yet. Add the first bill and Spliceit will do the maths."}
                 </EmptyState>
               </Sheet>
             )}
@@ -772,8 +766,7 @@ export default function GroupDetail() {
           try {
             const added = await addGroupMember(group.id, userId);
             if (!added) return;
-            const user = users.find((item) => item.id === userId);
-            toast.success(`${user?.name} joined ${group.name}`, { burst: true });
+            toast.success("Invitation sent to their Groups inbox");
           } catch (error) {
             toast.error(error.message || "Could not add that member.");
           }
@@ -813,21 +806,12 @@ function ManageMembersModal({
   const [userId, setUserId] = useState(null);
   const activeIds = new Set(group.memberIds);
   const formerIds = new Set(group.formerMemberIds ?? []);
-  const candidates = users.filter(
-    (user) => !activeIds.has(user.id) && !formerIds.has(user.id),
-  );
   const activeMembers = group.memberIds
     .map((id) => users.find((user) => user.id === id))
     .filter(Boolean);
   const formerMembers = (group.formerMemberIds ?? [])
     .map((id) => users.find((user) => user.id === id))
     .filter(Boolean);
-
-  const options = candidates.map((user) => ({
-    value: user.id,
-    label: user.name,
-    lead: { avatar: user.name },
-  }));
 
   return (
     <Modal
@@ -842,15 +826,11 @@ function ManageMembersModal({
     >
       <div className="grid gap-5">
         <div className="grid gap-3">
-          <Select
-            label="Add person"
-            options={options}
-            value={userId}
-            onValueChange={setUserId}
-            placeholder={options.length ? "Choose someone" : "No one else to add"}
-            searchable={hasFinePointer()}
-            disabled={!options.length}
-          />
+          <label>Invite a registered account
+            <input type="email" value={userId || ""} onChange={e => setUserId(e.target.value)}
+              className="mt-1 block w-full rounded-lg border-2 border-ink p-3" placeholder="friend@example.com" />
+          </label>
+          <p className="text-sm">{group.pendingMemberIds?.length || 0} pending. Invitations appear in Groups.</p>
           <div>
             <Button
               variant="tomato"
@@ -863,7 +843,7 @@ function ManageMembersModal({
                 setUserId(null);
               }}
             >
-              Add to group
+              Send invitation
             </Button>
           </div>
         </div>

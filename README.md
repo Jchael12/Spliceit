@@ -1,6 +1,6 @@
 # Spliceit
 
-A responsive, mobile-first bill-splitting app. SplitInk keeps groups, shared
+A responsive, mobile-first bill-splitting app. Spliceit keeps groups, shared
 expenses, balances, settlements and activity in one paper-themed workspace.
 Every amount is Philippine peso (PHP). No other currency is supported.
 
@@ -30,7 +30,7 @@ opens the public HTTPS URL. No LAN setup, local server, or port access needed.
 
 Cloud accounts, state sync, and demo payment intents use Supabase Free on
 Vercel. Follow [SUPABASE_SETUP.md](SUPABASE_SETUP.md) to create the project,
-run `supabase/schema.sql`, add the environment variables, and deploy.
+run `supabase/schema.sql` followed by `supabase/phase8.sql`, add the environment variables, and deploy.
 
 Push the repository to the connected Vercel project, or run:
 
@@ -53,7 +53,7 @@ npm run preview
 
 Create an account from `/login`, or sign in with an existing one. Local
 development uses the Node JSON API with scrypt password hashes. Vercel uses
-Supabase Auth and bearer tokens.
+Supabase Auth with Secure HttpOnly access and refresh cookies. Local and older sessions use bearer tokens.
 
 Security note: both backends are demo implementations. Do not use real money.
 Use test passwords only. The Supabase secret key or service_role key must stay server-side.
@@ -67,7 +67,7 @@ system.
 ## Install on a phone
 
 The deployed app is a PWA (installable web app). Open the HTTPS URL in the
-phone browser, sign in, then install it. The home-screen icon opens SplitInk
+phone browser, sign in, then install it. The home-screen icon opens Spliceit
 like a normal app, without browser tabs.
 
 ### Android (Chrome, Edge, Samsung Internet)
@@ -75,7 +75,7 @@ like a normal app, without browser tabs.
 1. Open `https://spliceit-app.vercel.app` in Chrome.
 2. Sign in, then open the browser menu (three dots).
 3. Tap **Install app** or **Add to Home screen**.
-4. Confirm **Install**. The SplitInk icon appears in the app drawer.
+4. Confirm **Install**. The Spliceit icon appears in the app drawer.
 
 If the install item is missing, open the site once more over HTTPS, wait for the
 page to finish loading, then check the menu again.
@@ -86,7 +86,7 @@ page to finish loading, then check the menu again.
    add a home-screen web app.
 2. Sign in, then tap the **Share** button.
 3. Tap **Add to Home Screen**.
-4. Confirm **Add**. The SplitInk icon appears on the home screen.
+4. Confirm **Add**. The Spliceit icon appears on the home screen.
 
 ### Notes
 
@@ -117,7 +117,7 @@ page to finish loading, then check the menu again.
 - Sign-in and registration pages with drifting avatar backdrop, distinct field tints per form, and a paper loader while the account request runs
 - Local development shows the verification link in the API terminal because no mailer is configured
 - Full account deletion from Settings with password confirmation
-- Shared group and notification refresh every 10 seconds while the app is visible
+- Live group updates with five-second fallback polling while visible
 - Payment requests for GCash, Maya, PayPal, bank transfer and cash
 - Installable PWA shell with offline app caching
 - Client-side CRUD for groups, expenses and settlements
@@ -154,8 +154,7 @@ DELETE. Shared groups stay for other members. A group created by the deleted
 account passes to another active member, or is deleted when no one else belongs
 to it.
 
-Receipts are stored as data URLs. Each image is capped at 300 KB and total
-receipt storage is capped at 2 MB. A visible banner warns when device storage
+Hosted sessions upload compressed JPEGs up to 300 KiB to private Supabase Storage. Local and older inline receipts remain readable. A visible banner warns when device storage
 cannot save changes.
 
 ## Stack
@@ -183,6 +182,19 @@ supabase/            Postgres schema for the Vercel API
 api/                 Vercel function entry and Supabase API router
 ```
 
+## Phase 8 features
+
+Owners can invite registered accounts by email. The recipient accepts or declines
+in Groups. Only active members can retrieve attached receipts, payment proofs
+and receiving QR codes. Split by item runs English OCR in the browser. Check
+the detected amounts and participants before applying them.
+
+Group reports support monthly CSV and print views. Download my records in
+Settings exports a JSON snapshot. Reminder push is optional on supported
+hosted browsers and uses one subscription per account.
+
+See [release gates](PROJECT_BRIEF.md#phase-8-release-gates) before promotion.
+
 ## Collaboration checks
 
 Use the group’s **Invite via QR** action to copy or scan a join link.
@@ -199,6 +211,6 @@ or dispute, and only the payer can cancel a pending submission. Only confirmed
 wallet payments affect balances. Existing historical entries remain counted.
 
 Run `npx playwright install chromium` once, then `npm run test:e2e` for the
-two-account browser flow. The test starts loopback servers with temporary
+three-account collaboration and offline app shell tests. The test starts loopback servers with temporary
 storage. Set `SPLICEIT_CHECK_LIVE=1` during a staged build to verify a
 Supabase broadcast on a random topic using server-side credentials.

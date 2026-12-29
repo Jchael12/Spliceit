@@ -1,6 +1,6 @@
 # Supabase Setup
 
-Supabase Free supplies Postgres, auth, storage, and edge functions. SplitInk uses Postgres and auth. Vercel calls Supabase through `api/index.js` with a service-role key. Browser code never sees that key.
+Supabase Free supplies Postgres, auth, storage, and edge functions. Spliceit uses Postgres and auth. Vercel calls Supabase through `api/index.js` with a service-role key. Browser code never sees that key.
 
 ## 1. Create project
 
@@ -14,7 +14,7 @@ Supabase Free supplies Postgres, auth, storage, and edge functions. SplitInk use
 
 1. Open **SQL Editor**.
 2. Paste all of `supabase/schema.sql`.
-3. Run it.
+3. Run it. Then run `supabase/phase8.sql` before deploying the API. Missing shared limits return HTTP 503 on throttled routes.
 
 This creates:
 
@@ -41,7 +41,7 @@ If your tables already existed before shared groups, run the whole schema file a
       Providers > Google**, then save.
    4. Google sign-in uses Supabase's implicit flow, so keep the URL
       configuration below allow-listed. A first Google sign-in creates the
-      SplitInk account automatically; later sign-ins reuse it.
+      Spliceit account automatically; later sign-ins reuse it.
 4. Turn **Confirm email** **on**. New accounts stay locked until the emailed
    link is opened. The API also checks `email_confirmed_at`, so a project with
    confirmations off still cannot sign in before verification.
@@ -97,7 +97,7 @@ In Vercel project **Settings > Environment Variables**, add:
 | `CORS_ORIGINS` | Optional comma-separated extra browser origins. The app URL and localhost are allowed by default. Private LAN origins are allowed only outside production. |
 | `BREVO_API_KEY` | Optional. Brevo **API key** (not SMTP key). Enables the Brevo HTTP mailer. |
 | `BREVO_SENDER_EMAIL` | Optional. A sender verified in Brevo. Required with `BREVO_API_KEY`. |
-| `BREVO_SENDER_NAME` | Optional sender name. Defaults to `SplitInk`. |
+| `BREVO_SENDER_NAME` | Optional sender name. Defaults to `Spliceit`. |
 
 Apply to **Production**, **Preview**, and **Development** if you use all three. Redeploy after adding them.
 
@@ -209,17 +209,15 @@ Current protections:
   APIs.
 - `.env`, local JSON data, and `dist/` are git-ignored.
 
-Known limits:
+## Phase 8 operations
 
-- The session token is stored in `localStorage`, which any XSS can read. A
-  strict script CSP is not enabled yet because the app uses one inline
-  theme-bootstrap script. Consider moving that script to a hashed file before
-  adding a full CSP.
-- The throttle is in-memory per serverless instance. It slows casual abuse but
-  is not a shared limit. Before a public launch, use a distributed limiter such
-  as Upstash Redis, Cloudflare, or a Supabase-backed counter.
-- Supabase's built-in email sender allows only two messages per hour. Add
-  custom SMTP before testing with multiple people.
+- Hosted sessions use Secure HttpOnly cookies and rotate through `/api/auth/refresh`. Legacy bearer sessions continue until sign-out. Password reset requests global session revocation. Test existing devices separately.
+- The API calls `spliceit_take` for atomic, per-action limits across instances. Only keyed digests of client addresses and actions are stored. A denied request returns 429. A counter outage returns 503.
+- Storage initializes a private `spliceit-private-v1` bucket. Keep it private. It contains receipts, proofs, QR images, push subscriptions and VAPID keys. Never expose the service key to the browser.
+- Generate a random production `CRON_SECRET` for Vercel. Daily maintenance at 19:00 UTC expires counters and tracks unreferenced media. Review the eligible count using `select count(*) from public.spliceit_sweep();` in the SQL editor. This updates tracking without deleting images.
+- Leave `SPLICEIT_DELETE_ORPHANS` unset for dry runs. After reviewing retention and backups, set it to `1` in production and redeploy to enable deletion. Each run rechecks up to 20 media paths first observed unreferenced over seven days ago. System files and subscriptions are excluded. Disable the flag and redeploy to stop deletion.
+- Use `SPLICEIT_CHECK_LIVE=1` on a preview build for broadcast, private storage round trip, invitation query and shared limit checks. The probe creates and removes a temporary object and can initialize the bucket.
+- Keep Brevo configured for production email delivery. Verify confirmation and recovery using a test mailbox.
 
 ## Registration fails
 
@@ -258,8 +256,4 @@ If it still fails, open browser DevTools > Network > click register > open the `
 
 ## Sharing limits
 
-Shared groups sync through the API. A group can be opened by its active members only. The group creator can delete it; any active member can add expenses, settlements or other registered accounts. Former members keep their historical balances but lose access to future changes.
-
-Join codes are six characters and are unique per group. Treat a join code like an invitation: anyone with the code and a SplitInk account can join. There is no per-account invite inbox or email delivery yet.
-
-Only registered SplitInk accounts can be added. Ask a friend to register first, then add them from the group page or share the join code.
+Owners invite registered accounts by email. Invitations appear in the recipient’s inbox and require acceptance. Members may share a six-character join code or QR link. Anyone signed in with the code can join. Former members retain historical balances and lose access to new changes. Owners can restore them.

@@ -26,7 +26,7 @@ const STEPS = [
   {
     eyebrow: "Welcome",
     title: "Split bills, keep friends.",
-    body: "SplitInk keeps the paper trail for every shared bill. Here is the whole loop in five small steps.",
+    body: "Spliceit keeps the paper trail for every shared bill. Here is the whole loop in five small steps.",
     tone: "mustard",
     icon: Sparkles,
     bullets: [
@@ -324,7 +324,7 @@ export default function HelpGuide({ open, onClose }) {
     <Modal
       open={open}
       onClose={onClose}
-      title="How SplitInk works"
+      title="How Spliceit works"
       description="A 60-second tour for new users. Open it again whenever you need a hand."
       size="lg"
     >

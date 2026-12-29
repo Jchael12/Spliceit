@@ -141,3 +141,8 @@ footer a {
     padding: 26px 18px 32px;
   }
 }
+
+details {border-bottom: 1px solid var(--line);padding: 12px 0;overflow-wrap:anywhere}
+summary {font-weight:700;cursor:pointer}
+pre {white-space:pre-wrap;overflow-wrap:anywhere;font-size:.82rem}
+footer {flex-wrap:wrap}

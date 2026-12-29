@@ -185,7 +185,7 @@ export default function CreateGroupModal({ open, onClose, group }) {
             value={memberIds}
             onValueChange={setMemberIds}
             placeholder="Pick people to add"
-            hint="You are added automatically. They can open the group right away."
+            hint="They can accept or decline in Groups."
             searchable={hasFinePointer()}
             searchLabel="Search people"
           />

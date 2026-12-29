@@ -5,6 +5,7 @@
     if (stored === "light" || stored === "dark") {
       document.documentElement.dataset.plopTheme = stored;
     }
+    localStorage.setItem("spliceit.visited", "1");
   } catch {
     // Storage can be unavailable; the in-app preference still works.
   }

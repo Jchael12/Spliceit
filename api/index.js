@@ -1,3 +1,8 @@
+import { sweepMedia } from "../server/maintenance.js";
+import { publicKey, subscribe, unsubscribe, validSubscription, pushReminder } from "../server/push.js";
+import { imageKeys, object, upload, validKey } from "../server/media.js";
+import { cookie, sessionCookies, trustedRequest } from "../server/session.js";
+import { canSaveGroup, answerInvite } from "../server/groups.js";
 import { stream, publish } from "../server/live.js";
 import { validWalletChanges } from "../server/wallet.js";
 import { createHmac, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
@@ -94,7 +99,7 @@ function applyCors(req, res) {
   }
 }
 
-const RATE_BUCKETS = new Map();
+
 
 /**
  * Client address for rate limiting. `x-real-ip` is set by the platform and
@@ -112,26 +117,14 @@ function clientIp(req) {
   return hops.length ? hops[hops.length - 1] : "unknown";
 }
 
-function throttle(req, key, limit, windowMs) {
-  const ip = clientIp(req);
-  const bucketKey = `${key}:${ip}`;
-  const now = Date.now();
-  let bucket = RATE_BUCKETS.get(bucketKey);
-
-  if (!bucket || now - bucket.start >= windowMs) {
-    bucket = { start: now, count: 0 };
-    RATE_BUCKETS.set(bucketKey, bucket);
-  }
-  if (RATE_BUCKETS.size > 2000) {
-    for (const [storedKey, stored] of RATE_BUCKETS) {
-      if (now - stored.start >= windowMs) RATE_BUCKETS.delete(storedKey);
-    }
-  }
-
-  bucket.count += 1;
-  if (bucket.count > limit) {
-    throw new HttpError(429, "Too many attempts. Wait a few minutes.");
-  }
+async function throttle(req, key, limit, windowMs) {
+  const bucket = createHmac("sha256", SERVICE_KEY).update(key + ":" + clientIp(req)).digest("hex");
+  const allowed = await supabaseFetch("/rest/v1/rpc/spliceit_take", {
+    method: "POST",
+    body: { p_bucket: bucket, p_limit: limit, p_seconds: windowMs / 1000 },
+  }).catch(() => null);
+  if (allowed === false) throw new HttpError(429, "Too many attempts. Wait a few minutes.");
+  if (allowed !== true) throw new HttpError(503, "Request limits unavailable. Try again shortly.");
 }
 
 const INTENT_KEYS = [
@@ -636,12 +629,13 @@ async function verifyToken(req) {
   const header = req.headers?.authorization;
   const match =
     typeof header === "string" ? /^Bearer\s+(.+)$/i.exec(header.trim()) : null;
-  if (!match) throw new HttpError(401, "Unauthorized");
+  const token = match?.[1].trim() || cookie(req, "__Host-splice");
+  if (!token) throw new HttpError(401, "Unauthorized");
 
   let user;
   try {
     user = await supabaseFetch("/auth/v1/user", {
-      authToken: match[1].trim(),
+      authToken: token,
     });
   } catch (error) {
     if (error.status === 401 || error.status === 403) {
@@ -699,6 +693,7 @@ function makeJoinCode() {
  * only raster image data URLs, so a crafted `javascript:` URL can never run.
  */
 function safeReceipt(value) {
+  if (validKey(value?.key)) return {key:value.key};
   if (!isObject(value)) return null;
   const dataUrl = typeof value.dataUrl === "string" ? value.dataUrl : "";
   if (
@@ -1100,7 +1095,7 @@ function mapWebhookStatus(value) {
 }
 
 async function handleRegister(req, res) {
-  throttle(req, "register", 10, 10 * 60 * 1000);
+  await throttle(req, "register", 10, 10 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
   const name =
@@ -1151,7 +1146,7 @@ async function buildSessionPayload(user, accessToken, profile) {
     currency: "PHP",
   };
   return {
-    token: accessToken,
+    token: "cookie",
     user: publicUser(user),
     profile: resolvedProfile,
     state,
@@ -1159,7 +1154,7 @@ async function buildSessionPayload(user, accessToken, profile) {
 }
 
 async function handleLogin(req, res) {
-  throttle(req, "login", 15, 10 * 60 * 1000);
+  await throttle(req, "login", 15, 10 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
 
@@ -1187,6 +1182,7 @@ async function handleLogin(req, res) {
   }
 
   const profile = await ensureProfile(session.user);
+  sessionCookies(res, session.access_token, session.refresh_token);
   send(
     res,
     200,
@@ -1205,7 +1201,7 @@ function requestOrigin(req) {
 }
 
 async function handleOAuthUrl(req, res) {
-  throttle(req, "oauth-url", 30, 10 * 60 * 1000);
+  await throttle(req, "oauth-url", 30, 10 * 60 * 1000);
   const origin = requestOrigin(req);
   const redirectTo = `${origin}/login?oauth=1`;
   let url;
@@ -1221,7 +1217,7 @@ async function handleOAuthUrl(req, res) {
 }
 
 async function handleOAuthSession(req, res) {
-  throttle(req, "oauth-session", 30, 10 * 60 * 1000);
+  await throttle(req, "oauth-session", 30, 10 * 60 * 1000);
   const body = await readJson(req);
   const accessToken =
     typeof body.accessToken === "string" ? body.accessToken.trim() : "";
@@ -1242,11 +1238,15 @@ async function handleOAuthSession(req, res) {
     throw new HttpError(401, "Google sign-in failed. Try again.");
   }
 
-  send(res, 200, await buildSessionPayload(user, accessToken));
+  const refresh = typeof body.refreshToken === "string" && /^[a-zA-Z0-9._~-]{8,1024}$/.test(body.refreshToken)
+    ? body.refreshToken : "";
+  const payload = await buildSessionPayload(user, accessToken);
+  sessionCookies(res, accessToken, refresh);
+  send(res, 200, payload);
 }
 
 async function handleDeleteAccount(req, res, user) {
-  throttle(req, "delete-account", 5, 10 * 60 * 1000);
+  await throttle(req, "delete-account", 5, 10 * 60 * 1000);
   const body = await readJson(req);
   const password = typeof body.password === "string" ? body.password : "";
   if (!isValidPassword(password)) {
@@ -1270,8 +1270,9 @@ async function handleDeleteAccount(req, res, user) {
   const createdRows = await supabaseFetch(
     `/rest/v1/groups?created_by=eq.${encode(user.id)}&deleted_at=is.null&select=id`,
   );
+  const invites = await supabaseFetch("/rest/v1/groups?deleted_at=is.null&select=id&data->group->pendingMemberIds=cs."+encode(JSON.stringify([user.id])));
   const groupIds = new Set(
-    [...(Array.isArray(memberRows) ? memberRows : []), ...(Array.isArray(createdRows) ? createdRows : [])]
+    [...invites,...(Array.isArray(memberRows) ? memberRows : []), ...(Array.isArray(createdRows) ? createdRows : [])]
       .map((row) => row.group_id || row.id)
       .filter((id) => typeof id === "string" && GROUP_ID_RE.test(id)),
   );
@@ -1288,11 +1289,12 @@ async function handleDeleteAccount(req, res, user) {
       row.created_by === user.id;
     if (!involved) continue;
 
+    if (group.wallets) delete group.wallets[user.id];
     group.memberIds = group.memberIds.filter((id) => id !== user.id);
     group.pendingMemberIds = group.pendingMemberIds.filter(
       (id) => id !== user.id,
     );
-    if (!group.formerMemberIds.includes(user.id)) {
+    if (row.data.group.memberIds.includes(user.id) && !group.formerMemberIds.includes(user.id)) {
       group.formerMemberIds.push(user.id);
     }
 
@@ -1318,8 +1320,9 @@ async function handleDeleteAccount(req, res, user) {
 
     const revision = (Number(row.revision) || 1) + 1;
     group.revision = revision;
-    await supabaseFetch(`/rest/v1/groups?id=eq.${encode(groupId)}`, {
+    const updated = await supabaseFetch(`/rest/v1/groups?id=eq.${encode(groupId)}&revision=eq.${revision-1}`, {
       method: "PATCH",
+      prefer: "return=representation",
       body: {
         data: doc,
         created_by: createdBy,
@@ -1327,16 +1330,19 @@ async function handleDeleteAccount(req, res, user) {
         updated_at: new Date().toISOString(),
       },
     });
+    if (!updated?.length) throw new HttpError(409,"Group changed. Retry account deletion.");
   }
 
   await supabaseFetch(`/auth/v1/admin/users/${encode(user.id)}`, {
     method: "DELETE",
   });
+  await unsubscribe(user.id).catch(()=>{});
+  sessionCookies(res);
   send(res, 200, { ok: true, deleted: true });
 }
 
 async function handleResendVerification(req, res) {
-  throttle(req, "resend", 5, 10 * 60 * 1000);
+  await throttle(req, "resend", 5, 10 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
@@ -1381,7 +1387,7 @@ async function handleResendVerification(req, res) {
 }
 
 async function handlePasswordResetRequest(req, res) {
-  throttle(req, "password-reset", 5, 15 * 60 * 1000);
+  await throttle(req, "password-reset", 5, 15 * 60 * 1000);
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
@@ -1406,7 +1412,7 @@ async function handlePasswordResetRequest(req, res) {
 }
 
 async function handlePasswordResetConfirm(req, res) {
-  throttle(req, "password-reset-confirm", 10, 15 * 60 * 1000);
+  await throttle(req, "password-reset-confirm", 10, 15 * 60 * 1000);
   const body = await readJson(req);
   if (!isValidPassword(body.password)) {
     throw new HttpError(400, "Password must have 8 to 128 characters");
@@ -1450,6 +1456,8 @@ async function handlePasswordResetConfirm(req, res) {
     }
     throw error;
   }
+  await supabaseFetch("/auth/v1/logout?scope=global", { method:"POST", authToken:sessionToken }).catch(() => {});
+  sessionCookies(res);
   send(res, 200, { ok: true });
 }
 
@@ -1569,6 +1577,7 @@ async function handlePutGroups(req, res, user) {
 
   const saved = [];
   const conflicts = [];
+  const reminders = new Set();
   const removedIds = new Set();
 
   for (const raw of items) {
@@ -1600,8 +1609,19 @@ async function handlePutGroups(req, res, user) {
         continue;
       }
 
+      if (!canSaveGroup(existing.data, doc, user.id, existing.created_by)) throw new HttpError(403, "Only the group owner can manage membership and settings");
       if (!validWalletChanges(existing.data, doc, user.id)) {
         throw new HttpError(403, "Invalid wallet payment or reviewer");
+      }
+      const recent = existing.data.activity.filter(e=>e.type==="reminder");
+      const added = doc.activity.filter(e=>e.type==="reminder" && !recent.some(old=>old.id===e.id));
+      for (const entry of added) {
+        if (added.length>1 || entry.userId!==user.id || !existing.data.group.memberIds.includes(entry.targetUserId) ||
+            entry.targetUserId===user.id) throw new HttpError(400,"Invalid reminder");
+        if (recent.some(e=>e.userId===user.id && e.targetUserId===entry.targetUserId &&
+          Date.now()-Date.parse(e.date)<86400000)) throw new HttpError(429,"Already reminded today");
+        await throttle(req,"remind",10,60000);
+        entry.date=new Date().toISOString();
       }
       const savedDoc = await updateGroupRow(
         groupId,
@@ -1625,11 +1645,13 @@ async function handlePutGroups(req, res, user) {
         continue;
       }
       await setMemberships(groupId, savedDoc);
+      if(added.length) reminders.add(added[0].targetUserId);
       saved.push(savedDoc);
       continue;
     }
 
-    if (!validWalletChanges(null, doc, user.id)) {
+    if (!canSaveGroup(null, doc, user.id)) throw new HttpError(403, "Only the group owner can manage membership and settings");
+      if (!validWalletChanges(null, doc, user.id)) {
       throw new HttpError(403, "Invalid wallet payment or reviewer");
     }
     if (!doc.group.memberIds.includes(user.id)) {
@@ -1694,6 +1716,7 @@ async function handlePutGroups(req, res, user) {
     removedIds.add(groupId);
   }
 
+  await Promise.allSettled([...reminders].map(pushReminder));
   await publish(saved, SUPABASE_URL, SERVICE_KEY);
   send(res, 200, {
     ok: true,
@@ -1705,7 +1728,7 @@ async function handlePutGroups(req, res, user) {
 }
 
 async function handleJoinGroup(req, res, user) {
-  throttle(req, "join", 10, 10 * 60 * 1000);
+  await throttle(req, "join", 10, 10 * 60 * 1000);
   await ensureProfile(user);
   const body = await readJson(req);
   const code = String(body.code || "").trim().toUpperCase();
@@ -1749,12 +1772,14 @@ async function handleJoinGroup(req, res, user) {
 }
 
 async function handleAddGroupMember(req, res, user, groupId) {
-  throttle(req, "add-member", 30, 10 * 60 * 1000);
+  await throttle(req, "add-member", 30, 10 * 60 * 1000);
   const membership = await getMembership(groupId, user.id);
   if (!membership || membership.status !== "active") {
     throw new HttpError(403, "You are not a member of this group");
   }
 
+  const row = await getGroupRow(groupId);
+  if (row?.created_by !== user.id) throw new HttpError(403,"Owner only");
   const body = await readJson(req);
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, "Invalid email");
@@ -1775,24 +1800,9 @@ async function handleAddGroupMember(req, res, user, groupId) {
     if (current.group.memberIds.length >= 50) {
       throw new HttpError(409, "This group already has 50 members");
     }
-    current.group.memberIds = [...current.group.memberIds, target.id];
-    current.group.formerMemberIds = current.group.formerMemberIds.filter(
-      (id) => id !== target.id,
-    );
-    current.group.pendingMemberIds = current.group.pendingMemberIds.filter(
-      (id) => id !== target.id,
-    );
-    current.activity = [
-      {
-        id: `a${randomUUID()}`,
-        groupId,
-        userId: user.id,
-        type: "member_joined",
-        targetUserId: target.id,
-        date: new Date().toISOString(),
-      },
-      ...current.activity,
-    ];
+    if (current.group.createdBy !== user.id) throw new HttpError(403,"Owner only");
+    if (current.group.pendingMemberIds.length >= 49) throw new HttpError(409,"Too many invitations");
+    current.group.pendingMemberIds = [...new Set([...current.group.pendingMemberIds,target.id])];
     return current;
   });
 
@@ -1857,6 +1867,34 @@ export default async function handler(req, res) {
       );
     }
 
+    if (path !== "payments/webhook" && !trustedRequest(req, APP_URL)) {
+      throw new HttpError(403, "Use the Spliceit site to make changes.");
+    }
+    if (path === "maintenance" && method === "GET") {
+      const secret = process.env.CRON_SECRET;
+      if (!secret || req.headers.authorization !== "Bearer " + secret) throw new HttpError(403, "Forbidden");
+      const result = await sweepMedia(p_path => supabaseFetch("/rest/v1/rpc/spliceit_sweep", {
+        method: "POST", body: { p_path },
+      }), process.env.SPLICEIT_DELETE_ORPHANS === "1" && process.env.VERCEL_ENV === "production");
+      return send(res, 200, result);
+    }
+    if (path === "auth/refresh" && method === "POST") {
+      await throttle(req, "refresh", 30, 60000);
+      const refresh_token = cookie(req, "__Host-renew");
+      if (!refresh_token) throw new HttpError(401, "Sign in again");
+      const session = await supabaseFetch("/auth/v1/token?grant_type=refresh_token", {
+        method: "POST", body: { refresh_token },
+      });
+      if (!session?.access_token || !session.refresh_token) throw new HttpError(401, "Sign in again");
+      sessionCookies(res, session.access_token, session.refresh_token);
+      return send(res, 200, {ok:true});
+    }
+    if (path === "auth/logout" && method === "POST") {
+      const token = cookie(req, "__Host-splice");
+      sessionCookies(res);
+      if (token) await supabaseFetch("/auth/v1/logout?scope=local", {method:"POST", authToken:token}).catch(() => {});
+      return send(res, 200, {ok:true});
+    }
     if (path === "auth/register" && method === "POST") {
       await handleRegister(req, res);
       return;
@@ -1898,6 +1936,54 @@ export default async function handler(req, res) {
       return;
     }
 
+    if (path === "push") {
+      const user = await verifyToken(req);
+      await throttle(req,"push",10,60000);
+      if (method === "GET") return send(res,200,{key:await publicKey()});
+      if (method === "DELETE") {
+        await unsubscribe(user.id);
+        return send(res,200,{ok:true});
+      }
+      if (method === "POST") {
+        const sub=await readJson(req);
+        if(!validSubscription(sub)) throw new HttpError(400,"Unsupported push service");
+        await subscribe(user.id,sub);
+        return send(res,200,{ok:true});
+      }
+    }
+    const media = /^media\/([a-zA-Z0-9_-]{1,64})(?:\/([a-f0-9.-]+))?$/.exec(path);
+    if (media) {
+      const user = await verifyToken(req);
+      const [,groupId,key] = media;
+      const row = await getGroupRow(groupId);
+      if (!row || row.deleted_at || !row.data.group.memberIds.includes(user.id))
+        throw new HttpError(403,"Group membership required");
+      if (method === "POST" && !key) {
+        await throttle(req,"images",30,60000);
+        const image = await upload(groupId,(await readJson(req)).dataUrl);
+        if (!image) throw new HttpError(400,"Invalid JPEG image");
+        return send(res,200,image);
+      }
+      if (method === "GET" && validKey(key) && imageKeys(row.data).has(key)) {
+        const image = await object("media/"+groupId+"/"+key);
+        if (image.ok) return send(res,200,{dataUrl:"data:image/jpeg;base64,"+Buffer.from(await image.arrayBuffer()).toString("base64")});
+      }
+      throw new HttpError(404,"Image unavailable");
+    }
+    if (path === "invitations") {
+      const user = await verifyToken(req);
+      if (method === "GET") {
+        const rows = await supabaseFetch("/rest/v1/groups?deleted_at=is.null&select=id,name:data->group->>name&data->group->pendingMemberIds=cs." + encode(JSON.stringify([user.id])));
+        return send(res,200,{ invitations:rows });
+      }
+      if (method === "POST") {
+        const {id,accept} = await readJson(req);
+        if (!GROUP_ID_RE.test(id) || typeof accept !== "boolean") throw new HttpError(400,"Invalid answer");
+        const doc = await mutateGroup(id, current => answerInvite(current,user.id,accept,HttpError));
+        await publish([doc],SUPABASE_URL,SERVICE_KEY);
+        return send(res,200,{ok:true});
+      }
+    }
     if (path === "groups/live" && method === "GET") {
       const user = await verifyToken(req);
       await stream(res, user.id, SUPABASE_URL, SERVICE_KEY);
@@ -1985,7 +2071,7 @@ export default async function handler(req, res) {
     };
     if (error.verificationRequired) payload.verificationRequired = true;
     if (path.startsWith("payments")) payload.demo = true;
-    if (status === 500) console.error(error);
+    if (status === 500) console.error("Request failed", method, path.split("/")[0]);
     send(res, status, payload);
   }
 }

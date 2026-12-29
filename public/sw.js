@@ -1,8 +1,10 @@
-const CACHE = "spliceit-shell-v6";
+const CACHE = "spliceit-shell-v7";
 const SHELL = [
-  "/dashboard",
+  ...[/* build assets */],
+
   "/app.html",
   "/theme-init.js",
+  "/start.js",
   "/manifest.webmanifest",
   "/icon.svg",
   "/icon-192.png",
@@ -23,7 +25,7 @@ self.addEventListener("activate", (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))),
+        Promise.all(keys.filter((key) => key.startsWith("spliceit-shell-") && key !== CACHE).map((key) => caches.delete(key))),
       )
       .then(() => self.clients.claim()),
   );
@@ -39,14 +41,17 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (request.mode === "navigate") {
+    // A legal page or an error response must never replace the offline SPA.
+    const shell = url.pathname === "/" || /^\/(dashboard|login|groups|expenses|balances|notifications|settings)(\/|$)/.test(url.pathname);
+    const fallback = shell ? "/app.html" : url.pathname;
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put("/app.html", copy));
-          return response;
-        })
-        .catch(() => caches.match("/app.html")),
+      fetch(request).then(async response => {
+        if (response.ok && !response.redirected && !shell && !url.search) {
+          const cache = await caches.open(CACHE);
+          await cache.put(fallback, response.clone()).catch(() => {});
+        }
+        return response;
+      }).catch(async () => (await caches.match(fallback)) || Response.error()),
     );
     return;
   }
@@ -60,6 +65,17 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request)),
+      .catch(() => caches.match(request, {ignoreVary: url.pathname.startsWith("/assets/")})),
   );
+});
+
+self.addEventListener("push",event=>{
+  event.waitUntil(self.registration.showNotification("Spliceit",{
+    body:"You have a payment reminder. Open Balances to review it.",
+    tag:"spliceit-reminder",icon:"/icon-192.png"
+  }));
+});
+self.addEventListener("notificationclick",event=>{
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow("/balances"));
 });

@@ -13,6 +13,14 @@ export function mergeGroup(base, local, remote) {
   if (base) {
     for (const key of Object.keys(local.group)) {
       if (["revision", "createdBy", "joinCode"].includes(key)) continue;
+      if (key==="wallets") {
+        const merged={...remote.group.wallets};
+        for(const id of Object.keys(local.group.wallets ?? {})) {
+          merged[id]=choose(base.group.wallets?.[id],local.group.wallets[id],remote.group.wallets?.[id]);
+        }
+        result.group.wallets=merged;
+        continue;
+      }
       result.group[key] = choose(base.group[key], local.group[key], remote.group[key]);
     }
   }

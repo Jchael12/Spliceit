@@ -1,3 +1,4 @@
+import { canSaveGroup, answerInvite } from "../server/groups.js";
 import { stream, publish } from "../server/live.js";
 import { validWalletChanges } from "../server/wallet.js";
 import http from 'node:http';
@@ -468,7 +469,8 @@ async function handlePutGroups(req, res, user) {
           continue;
         }
 
-        if (!validWalletChanges(existing.data, doc, user.id)) {
+        if (!canSaveGroup(existing.data, doc, user.id, existing.createdBy)) throw new HttpError(403, "Only the group owner can manage membership and settings");
+      if (!validWalletChanges(existing.data, doc, user.id)) {
           throw new HttpError(403, "Invalid wallet payment or reviewer");
         }
         doc.group.revision = expectedRevision + 1;
@@ -484,6 +486,7 @@ async function handlePutGroups(req, res, user) {
         continue;
       }
 
+      if (!canSaveGroup(null, doc, user.id)) throw new HttpError(403, "Only the group owner can manage membership and settings");
       if (!validWalletChanges(null, doc, user.id)) {
         throw new HttpError(403, "Invalid wallet payment or reviewer");
       }
@@ -598,6 +601,7 @@ async function handleAddGroupMember(req, res, user, groupId) {
     throw new HttpError(403, 'You are not a member of this group');
   }
 
+  if (record.createdBy !== user.id) throw new HttpError(403,"Owner only");
   const body = parseJson(await readBody(req));
   const email = normalizeEmail(body.email);
   if (!isValidEmail(email)) throw new HttpError(400, 'Invalid email');
@@ -617,20 +621,8 @@ async function handleAddGroupMember(req, res, user, groupId) {
       if (doc.group.memberIds.length >= 50) {
         throw new HttpError(409, 'This group already has 50 members');
       }
-      doc.group.memberIds = [...doc.group.memberIds, target.id];
-      doc.group.formerMemberIds = doc.group.formerMemberIds.filter((id) => id !== target.id);
-      doc.group.pendingMemberIds = doc.group.pendingMemberIds.filter((id) => id !== target.id);
-      doc.activity = [
-        {
-          id: 'a' + randomUUID(),
-          groupId,
-          userId: user.id,
-          type: 'member_joined',
-          targetUserId: target.id,
-          date: new Date().toISOString(),
-        },
-        ...doc.activity,
-      ];
+      if (doc.group.pendingMemberIds.length >= 49) throw new HttpError(409,"Too many invitations");
+      doc.group.pendingMemberIds = [...new Set([...doc.group.pendingMemberIds,target.id])];
       const revision = (Number(current.revision) || 1) + 1;
       doc.group.revision = revision;
       next.groups[groupId] = {
@@ -1077,6 +1069,29 @@ async function requestHandler(req, res) {
       return;
     }
 
+    if (pathname === "/api/invitations") {
+      const user = requireAuth(req);
+      if (method === "GET") {
+        const invitations = Object.values(db.groups)
+          .filter(row => !row.deletedAt && row.data.group.pendingMemberIds?.includes(user.id))
+          .map(row => ({id:row.id,name:row.data.group.name}));
+        return send(res,200,{invitations});
+      }
+      if (method === "POST") {
+        const {id,accept} = parseJson(await readBody(req));
+        if (!GROUP_ID_RE.test(id) || typeof accept !== "boolean") throw new HttpError(400,"Invalid answer");
+        const doc = commit(next => {
+          const row = next.groups[id];
+          if (!row?.data || row.deletedAt) throw new HttpError(404,"Invitation unavailable");
+          const data = answerInvite(groupDocFromRecord(row),user.id,accept,HttpError);
+          data.group.revision++;
+          next.groups[id] = {...row,data,revision:data.group.revision,updatedAt:new Date().toISOString()};
+          return data;
+        });
+        await publish([doc]);
+        return send(res,200,{ok:true});
+      }
+    }
     if (pathname === '/api/groups/live' && method === 'GET') {
       const user = requireAuth(req);
       await stream(res, user.id);

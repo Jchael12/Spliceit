@@ -1,3 +1,6 @@
+import Items from "../components/Items";
+import { itemSplit } from "../lib/items";
+import { compressImage, storeImage, useImage } from "../components/Media";
 import { useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Save, Sparkles } from "lucide-react";
@@ -140,7 +143,9 @@ export default function AddExpense() {
   const [notes, setNotes] = useState(existing?.notes ?? "");
   const [receipt, setReceipt] = useState(existing?.receipt ?? null);
   const [receiptError, setReceiptError] = useState("");
-  const receiptPreview = safeReceiptUrl(receipt?.dataUrl);
+  const receiptPreview = useImage(groupId,receipt);
+  const [items,setItems]=useState(existing?.items ?? []);
+  const [uploading,setUploading]=useState(false);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
 
@@ -310,6 +315,8 @@ export default function AddExpense() {
     const nextGroup = groups.find((group) => group.id === nextGroupId);
     const nextMembers = getGroupMemberIds(nextGroup);
     setGroupId(nextGroupId);
+    setItems([]);
+    setReceipt(null);
     setPaidBy(
       nextMembers.includes(currentUserId)
         ? currentUserId
@@ -387,47 +394,16 @@ export default function AddExpense() {
     clearErrors();
   };
 
-  const handleReceiptChange = (event) => {
+  const handleReceiptChange = async event => {
     const file = event.target.files?.[0];
     if (!file) return;
-
-    if (!file.type.startsWith("image/")) {
-      setReceiptError("Choose an image file for the receipt.");
-      event.target.value = "";
-      return;
-    }
-    if (file.size > RECEIPT_LIMIT_BYTES) {
-      setReceipt(null);
-      setReceiptError("Receipt image must be 300 KB or less.");
-      event.target.value = "";
-      return;
-    }
-
-    const input = event.target;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result);
-      const storedBytes = expenses.reduce(
-        (total, item) =>
-          item.id === existing?.id
-            ? total
-            : total + (item.receipt?.dataUrl?.length ?? 0),
-        0,
-      );
-      if (storedBytes + dataUrl.length > RECEIPT_TOTAL_LIMIT_BYTES) {
-        setReceipt(null);
-        setReceiptError("Receipt storage is full. Remove an older receipt first.");
-        input.value = "";
-        return;
-      }
-      setReceipt({ name: file.name, dataUrl });
+    event.target.value="";
+    setUploading(true);
+    try {
+      setReceipt(await compressImage(file));
       setReceiptError("");
-      input.value = "";
-    };
-    reader.onerror = () => {
-      setReceiptError("Could not read that image. Try another file.");
-    };
-    reader.readAsDataURL(file);
+    } catch(error) {setReceiptError(error.message);}
+    finally {setUploading(false);}
   };
 
   const removeReceipt = () => {
@@ -436,7 +412,7 @@ export default function AddExpense() {
     if (receiptInputRef.current) receiptInputRef.current.value = "";
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     const nextErrors = {};
 
@@ -475,7 +451,22 @@ export default function AddExpense() {
               : round2(100 / Math.max(participantIds.length, 1)),
     }));
 
+    if (uploading) return;
+    let attachment=receipt;
+    try {
+      if (items.length) {
+        const result=itemSplit(items,memberIds);
+        if (splitType !== "exact" || result.amount !== parsedAmount ||
+            Object.keys(result.values).length !== normalizedParticipants.length ||
+            normalizedParticipants.some(p=>Number(result.values[p.userId])!==p.value))
+          throw new Error("Apply the item split again or remove the items before saving.");
+      }
+      setUploading(true);
+      if (receipt !== existing?.receipt) attachment=await storeImage(groupId,receipt);
+    } catch(error) {setFormError(error.message);return;}
+    finally {setUploading(false);}
     const input = {
+      items,
       groupId,
       title,
       amount: parsedAmount,
@@ -488,7 +479,7 @@ export default function AddExpense() {
       splitType,
       participants: normalizedParticipants,
       notes,
-      receipt,
+      receipt:attachment,
     };
 
     if (existing) {
@@ -526,7 +517,7 @@ export default function AddExpense() {
         description={
           existing
             ? "Change the details, payer or split. Comments stay attached."
-            : "Write down the bill, choose who paid, and let SplitInk divide it fairly."
+            : "Write down the bill, choose who paid, and let Spliceit divide it fairly."
         }
       />
 
@@ -636,7 +627,7 @@ export default function AddExpense() {
                   accept="image/*"
                   onChange={handleReceiptChange}
                 />
-                <p className="paper-soft mt-1 text-[11px]">Image up to 300 KB.</p>
+                <p className="paper-soft mt-1 text-[11px]">JPEG, WebP or PNG up to 10 MB. Compressed before sharing with the group.</p>
                 {receiptError || errors.receipt ? (
                   <div className="mt-2">
                     <Callout title="Receipt problem" tone="error">
@@ -674,6 +665,10 @@ export default function AddExpense() {
             <Heading level={3} scribble={false} writeOn={false}>
               Split the bill
             </Heading>
+            <Items members={members} receipt={receiptPreview} rows={items} setRows={setItems}
+              apply={({amount,values})=>{
+                setSplitType("exact");setAmount(String(amount));setParticipantIds(Object.keys(values));setExactValues(values);clearErrors();
+              }}/>
 
             <div className="mt-4">
               <RadioGroup
@@ -863,7 +858,7 @@ export default function AddExpense() {
                 iconLeft={<Save size={18} />}
                 buddy="peek"
               >
-                {existing ? "Save changes" : "Add expense"}
+                {uploading ? "Processing…" : existing ? "Save changes" : "Add expense"}
               </Button>
               <Button
                 type="button"

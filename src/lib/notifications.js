@@ -16,6 +16,8 @@ export function notificationForActivity(entry) {
   if (!entry || typeof entry.id !== "string" || !entry.groupId) return null;
 
   switch (entry.type) {
+    case "reminder":
+      return {...base(entry),type:"settlement",verb:"reminder",amount:entry.amount};
     case "group_created":
       return { ...base(entry), type: "group", verb: "created" };
     case "member_joined":

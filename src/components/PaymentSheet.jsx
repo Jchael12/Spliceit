@@ -1,3 +1,4 @@
+import { WalletEvidence } from "./Media";
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import {
@@ -28,6 +29,7 @@ const STATUS_TONES = {
 
 export default function PaymentSheet({ open, onClose, transfer, group }) {
   const { recordSettlement, createPaymentIntent, confirmPaymentIntent, getUser, money } = useApp();
+  const [proof,setProof] = useState(null);
   const [method, setMethod] = useState("GCash");
   const [note, setNote] = useState("");
   const [intent, setIntent] = useState(null);
@@ -36,6 +38,7 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
 
   useEffect(() => {
     if (!open) return;
+    setProof(null);
     setMethod("GCash");
     setNote("");
     setIntent(null);
@@ -62,7 +65,7 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
     try {
       if (wallet) {
         if (!group.memberIds.includes(transfer.to)) throw new Error("Choose an active recipient.");
-        recordSettlement({ ...transfer, groupId: group.id, method, note, date: todayISO() });
+        recordSettlement({ ...transfer, proof, groupId: group.id, method, note, date: todayISO() });
         toast.success("Awaiting recipient confirmation");
         onClose?.();
         return;
@@ -169,6 +172,7 @@ export default function PaymentSheet({ open, onClose, transfer, group }) {
               value={method}
               onValueChange={setMethod}
             />
+            {wallet && <WalletEvidence group={group} to={transfer.to} method={method} amount={transfer.amount} proof={proof} setProof={setProof}/>}
             <TextField
               label="Note (optional)"
               value={note}

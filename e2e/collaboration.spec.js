@@ -23,7 +23,8 @@ test.afterAll(async () => {
 });
 
 test("two accounts join, add expenses concurrently and review wallet payments", async ({browser, request}) => {
-  test.setTimeout(40000);
+  test.setTimeout(90000);
+  const errors=[];
   async function account(name) {
     const data = { name, email: name+"@example.com", password: "ExampleTest123!" };
     const reg = await (await request.post(base+"/api/auth/register", {data})).json();
@@ -32,7 +33,7 @@ test("two accounts join, add expenses concurrently and review wallet payments", 
     const session = await (await request.post(base+"/api/auth/login", {data})).json();
     const page = await browser.newPage({ viewport: {width:390,height:844} });
     page.setDefaultTimeout(6000);
-    page.on("pageerror", e => console.error(e.message));
+    page.on("pageerror", e => errors.push(e.message));
     await page.addInitScript(t => localStorage.setItem("splitink.auth.token", t), session.token);
     return {page, id:session.user.id, headers:{ Authorization:"Bearer "+session.token }};
   }
@@ -67,6 +68,8 @@ test("two accounts join, add expenses concurrently and review wallet payments", 
   await form.getByPlaceholder("0.00").fill("60");
   await form.getByText("Bank transfer",{exact:true}).first().click();
   await a.page.getByText("GCash",{exact:true}).first().click();
+  await form.locator('input[type="file"]').setInputFiles("public/icon-192.png");
+  await expect(form.getByAltText("transfer proof")).toBeVisible();
   await form.getByRole("button",{name:"Submit for confirmation"}).click();
   await expect(a.page.getByRole("button",{name:"Cancel submission"})).toBeVisible();
   await a.page.reload();
@@ -78,6 +81,59 @@ test("two accounts join, add expenses concurrently and review wallet payments", 
   b.page.on("dialog", dialog => dialog.accept());
   await b.page.getByRole("button",{name:"Confirm receipt"}).click();
   await expect.poll(async () => (await read()).settlements[0].review).toBe("confirmed");
+  await expect(b.page.getByAltText("transfer proof")).toBeVisible();
+  const tampered = await read();
+  tampered.group.name="Changed";
+  expect((await put(b,tampered)).status()).toBe(403);
+  const c=await account("Cara");
+  const invite=actor=>request.post(url+"/trip/members",{headers:actor.headers,data:{email:"cara@example.com"}});
+  expect((await invite(b)).status()).toBe(403);
+  expect((await invite(a)).ok()).toBeTruthy();
+  expect((await (await request.get(url,{headers:c.headers})).json()).groups).toEqual([]);
+  await c.page.goto(base+"/groups");
+  await c.page.getByRole("button",{name:"Close dialog"}).click();
+  await c.page.getByRole("button",{name:"Decline"}).click();
+  await expect.poll(async()=> (await read()).group.pendingMemberIds).toEqual([]);
+  expect((await invite(a)).ok()).toBeTruthy();
+  await c.page.reload();
+  await c.page.getByRole("button",{name:"Accept",exact:true}).click();
+  await expect.poll(async()=> (await read()).group.memberIds).toContain(c.id);
+  await c.page.goto(base+"/groups/trip");
+  await c.page.getByText("My receiving QR codes").click();
+  await c.page.locator('input[type="file"]').first().setInputFiles("public/icon-192.png");
+  await expect.poll(async()=> (await read()).group.wallets?.[c.id]?.GCash?.dataUrl).toBeTruthy();
+  await c.page.getByText("Monthly report and exports").click();
+  const download=c.page.waitForEvent("download");
+  await c.page.getByRole("button",{name:"Download CSV"}).click();
+  expect((await download).suggestedFilename()).toBe("spliceit-report.csv");
+  await c.page.goto(base+"/settings");
+  c.page.on("dialog",dialog=>dialog.accept());
+  const records=c.page.waitForEvent("download");
+  await c.page.getByRole("button",{name:"Download my records"}).click();
+  expect((await records).suggestedFilename()).toBe("spliceit-records.json");
+  await c.page.goto(base+"/groups/trip/expenses/new");
+  const image=await c.page.evaluate(()=>{
+    const canvas=document.createElement("canvas");
+    canvas.width=800;canvas.height=240;
+    const ctx=canvas.getContext("2d");
+    ctx.fillStyle="white";ctx.fillRect(0,0,800,240);
+    ctx.fillStyle="black";ctx.font="44px monospace";
+    ctx.fillText("Coffee       45.00",40,70);
+    ctx.fillText("Bread        30.00",40,140);
+    ctx.fillText("Total        75.00",40,210);
+    return canvas.toDataURL().split(",")[1];
+  });
+  await c.page.locator("#receipt-input").setInputFiles({name:"bill.png",mimeType:"image/png",buffer:Buffer.from(image,"base64")});
+  await c.page.locator("summary").filter({hasText:"Split by item"}).click();
+  await c.page.getByRole("button",{name:"Scan receipt"}).click();
+  await expect(c.page.getByLabel("Price 1",{exact:true})).toHaveValue("45.00",{timeout:15000});
+  await c.page.getByRole("button",{name:"Apply items"}).click();
+  await c.page.getByPlaceholder("e.g. Sunday brunch").fill("Breakfast");
+  await c.page.locator('button[type="submit"]').last().click();
+  await expect.poll(async()=> (await read()).expenses.find(e=>e.title==="Breakfast")?.amount).toBe(75);
+  await expect(c.page.getByText("Bill items")).toBeVisible();
+  expect(errors).toEqual([]);
+  await c.page.close();
   await a.page.close();
   await b.page.close();
 });

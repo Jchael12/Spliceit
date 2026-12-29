@@ -511,6 +511,7 @@ export function AppProvider({ children }) {
     for (const entry of activity) {
       if (!entry || entry.userId === currentUserId) continue;
       if (since && entry.date && entry.date <= since) continue;
+      if (entry.type === "reminder" && entry.targetUserId !== currentUserId) continue;
       const notification = notificationForActivity(entry);
       if (!notification || !wantsType(notification.type)) continue;
       additions.push({
@@ -1175,9 +1176,9 @@ export function AppProvider({ children }) {
   }, []);
 
   const completeGoogleAuth = useCallback(
-    async (accessToken) => {
+    async (accessToken, refreshToken) => {
       if (readSyncDirty() || readGroupDirty()) throw new Error(DIRTY_MESSAGE);
-      const data = await api.oauthSession(accessToken);
+      const data = await api.oauthSession(accessToken, refreshToken);
       return enterCloud(data);
     },
     [enterCloud],
@@ -1214,6 +1215,8 @@ export function AppProvider({ children }) {
   );
 
   const logout = useCallback(() => {
+    navigator.serviceWorker?.getRegistration().then(reg=>reg?.pushManager?.getSubscription()).then(s=>s?.unsubscribe()).catch(()=>{});
+    if (getToken() === "cookie") fetch("/api/auth/logout", {method:"POST",keepalive:true,headers:{"X-Spliceit":"1"}}).catch(() => {});
     clearToken();
     const fresh = createEmptyState();
     syncGenerationRef.current += 1;
@@ -1389,8 +1392,9 @@ export function AppProvider({ children }) {
         category: input.category || "Other",
         tone: input.tone || "mint",
         description: input.description?.trim() || "",
-        memberIds: [currentUserId, ...invitedMemberIds],
-        pendingMemberIds: [],
+        memberIds: [currentUserId],
+        pendingMemberIds: invitedMemberIds,
+        createdBy: currentUserId,
         formerMemberIds: [],
         createdAt: now,
       };
@@ -1475,9 +1479,9 @@ export function AppProvider({ children }) {
       if (!group || group.memberIds.includes(userId)) return null;
 
       if (auth.mode === "cloud" && getToken()) {
-        const member = users.find((user) => user.id === userId);
-        if (!member?.email) {
-          throw new Error("Pick a registered SplitInk account first.");
+        const member = { email: userId.trim() };
+        if (!member.email) {
+          throw new Error("Pick a registered Spliceit account first.");
         }
         await pushGroups();
         const data = await api.addGroupMember(groupId, member.email);
@@ -1666,6 +1670,9 @@ export function AppProvider({ children }) {
       const updated = {
         ...existing,
         ...patch,
+        history:[{date:new Date().toISOString(),actor:currentUserId,title:existing.title,
+          amount:existing.amount,paidBy:existing.paidBy,splitType:existing.splitType,participants:existing.participants},
+          ...(existing.history ?? [])].slice(0,10),
         id: existing.id,
         groupId: patch.groupId ?? existing.groupId,
         title: (patch.title ?? existing.title).trim(),
@@ -1679,7 +1686,7 @@ export function AppProvider({ children }) {
         tax: Number(patch.tax ?? existing.tax) || 0,
         tip: Number(patch.tip ?? existing.tip) || 0,
         recurrence: patch.recurrence ?? existing.recurrence ?? "none",
-        receipt: patch.receipt ?? existing.receipt ?? null,
+        receipt: "receipt" in patch ? patch.receipt : existing.receipt,
         comments: existing.comments,
         createdAt: existing.createdAt,
       };
@@ -1917,6 +1924,12 @@ export function AppProvider({ children }) {
     },
     [addActivity, currentUserId, notifyGroup, users],
   );
+
+  const setWalletCode = useCallback((groupId,method,file) => {
+    setGroups(rows => rows.map(group => group.id !== groupId ? group : {
+      ...group,wallets:{...group.wallets,[currentUserId]:{...group.wallets?.[currentUserId],[method]:file}},
+    }));
+  },[currentUserId]);
 
   const reviewPayment = useCallback((id, review) => {
     setSettlements(rows => rows.map(row =>
@@ -2406,7 +2419,10 @@ export function AppProvider({ children }) {
       groupsForUser,
       isForCurrentUser,
       joinGroupByCode,
+      pullGroups,
       expenses,
+      addActivity,
+      setWalletCode,
       reviewPayment,
       walletPayments: settlements.filter(s => s.review),
       settlements: settlements.filter(s => !s.review || s.review === "confirmed"),
@@ -2463,6 +2479,7 @@ export function AppProvider({ children }) {
     [
       activity,
       addComment,
+      setWalletCode,
       reviewPayment,
       addExpense,
       addGroupMember,

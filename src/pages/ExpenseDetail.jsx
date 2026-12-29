@@ -1,3 +1,4 @@
+import { useImage } from "../components/Media";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -68,6 +69,7 @@ export default function ExpenseDetail() {
   const expense = expenses.find((item) => item.id === expenseId);
   const group = groups.find((item) => item.id === expense?.groupId);
 
+  const receiptUrl = useImage(expense?.groupId,expense?.receipt);
   if (!expense) {
     return (
       <div className="mx-auto max-w-lg">
@@ -102,7 +104,7 @@ export default function ExpenseDetail() {
     );
   }
 
-  const receiptUrl = safeReceiptUrl(expense.receipt?.dataUrl);
+
   const expenseTotal = getExpenseTotal(expense);
   const payer = getUser(expense.paidBy);
   const shares = getExpenseShares(expense);
@@ -490,6 +492,18 @@ export default function ExpenseDetail() {
         </div>
 
         <aside className="grid gap-5">
+          {!!expense.items?.length && <Sheet className="sheet-compact">
+            <h3 className="font-bold">Bill items</h3>
+            {expense.items.map((row,i)=><p key={i} className="mt-2">{row.name} · {money(Number(row.price))}<br/>
+              <small>{row.ids.map(id=>getUser(id)?.name || "Former member").join(", ")}</small></p>)}
+          </Sheet>}
+          {!!expense.history?.length && <details className="rounded-xl border-2 border-ink p-3">
+            <summary className="font-bold">Previous versions ({expense.history.length})</summary>
+            {expense.history.map(row=><div key={row.date} className="mt-3">
+              <p>{row.title} · {money(row.amount)} · {row.splitType}</p>
+              <small>Changed by {getUser(row.actor)?.name || "Former member"} on {new Date(row.date).toLocaleString()}</small>
+            </div>)}
+          </details>}
           {receiptUrl ? (
             <Sheet tape="mint" className="sheet-compact">
               <Heading level={3} scribble={false} writeOn={false}>

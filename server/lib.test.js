@@ -98,3 +98,16 @@ test('isValidEmail rejects malformed and oversized addresses', () => {
   assert.equal(isValidEmail('friend@example'), false);
   assert.equal(isValidEmail(`${'a'.repeat(250)}@example.test`), false);
 });
+
+test('legacy version 3 records preserve balances, participants and inline receipts', async () => {
+  const {prepareState} = await import('./lib.js');
+  const state = createDefaultState();
+  state.groups.push({id:'trip', name:'Trip', memberIds:['a','b']});
+  state.expenses.push({
+    id:'meal', groupId:'trip', amount:125.25, paidBy:'a',
+    receipt:{name:'meal.png', dataUrl:'data:image/png;base64,AAAA'},
+  });
+  state.settlements.push({id:'cash',groupId:'trip',from:'b',to:'a',amount:25,method:'Cash'});
+  const restored = prepareState(JSON.parse(JSON.stringify(state)));
+  for (const field of ['groups','expenses','settlements']) assert.deepEqual(restored[field],state[field]);
+});

@@ -31,7 +31,7 @@ export default function ActivityFeed({ entries, showGroup = true, emptyText }) {
             className="flex gap-3 border-b-2 border-dashed border-[var(--plop-periwinkle)] py-3 first:pt-0 last:border-b-0 last:pb-0"
           >
             <div className="pt-0.5">
-              <Avatar name={user?.name || "SplitInk"} size="sm" />
+              <Avatar name={user?.name || "Spliceit"} size="sm" />
             </div>
             <div className="min-w-0 flex-1">
               <p className="paper-ink m-0 text-[14px] leading-snug">

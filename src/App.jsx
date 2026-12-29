@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -11,13 +11,13 @@ import { useApp } from "./context/AppContext";
 import AppLayout from "./components/layout/AppLayout";
 import AvatarBackdrop from "./components/AvatarBackdrop";
 import Dashboard from "./pages/Dashboard";
-import Groups from "./pages/Groups";
-import GroupDetail from "./pages/GroupDetail";
-import ExpenseDetail from "./pages/ExpenseDetail";
-import AddExpense from "./pages/AddExpense";
-import Balances from "./pages/Balances";
-import Notifications from "./pages/Notifications";
-import Settings from "./pages/Settings";
+const Groups = lazy(() => import("./pages/Groups"));
+const GroupDetail = lazy(() => import("./pages/GroupDetail"));
+const ExpenseDetail = lazy(() => import("./pages/ExpenseDetail"));
+const AddExpense = lazy(() => import("./pages/AddExpense"));
+const Balances = lazy(() => import("./pages/Balances"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const Settings = lazy(() => import("./pages/Settings"));
 import NotFound from "./pages/NotFound";
 import Login from "./pages/Login";
 
@@ -124,7 +124,7 @@ export default function App() {
         ) : (
           <BrowserRouter>
             <ScrollToTop />
-            <Routes>
+            <Suspense fallback={<AccountLoading />}><Routes>
               <Route
                 path="login"
                 element={signedIn ? <Navigate to="/dashboard" replace /> : <Login />}
@@ -153,7 +153,7 @@ export default function App() {
                 <Route path="settings" element={<Settings />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
-            </Routes>
+            </Routes></Suspense>
           </BrowserRouter>
         )}
       </PlopProvider>

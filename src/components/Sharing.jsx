@@ -1,3 +1,4 @@
+import { Photo } from "./Media";
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button, toast } from "@plop-ui/react";
@@ -34,13 +35,14 @@ export function Invite({ code }) {
 export function PaymentInbox({ groupId }) {
   const { walletPayments, reviewPayment, getUser, currentUserId, money, groups } = useApp();
   const rows = walletPayments.filter(s => (!groupId || s.groupId === groupId) &&
-    [s.from, s.to].includes(currentUserId) && s.review !== "confirmed");
+    [s.from, s.to].includes(currentUserId) && (s.review !== "confirmed" || s.proof));
   if (!rows.length) return null;
   return <section className="mb-4 grid gap-3 rounded-2xl border-2 border-ink p-4">
     <h2 className="font-bold">Wallet payments</h2>
     {rows.map(s => <div key={s.id} className="grid gap-2">
       <strong>{groups.find(g => g.id === s.groupId)?.name} · {s.method} · {money(s.amount)}</strong>
       <p>{getUser(s.from)?.name} → {getUser(s.to)?.name} · {s.date} · {s.review}</p>
+      {s.proof && <Photo groupId={s.groupId} file={s.proof} label="transfer proof"/>}
       {s.note && <p className="break-words">{s.note}</p>}
       {s.review === "pending" && (s.to === currentUserId ?
         <div className="flex flex-wrap gap-2">

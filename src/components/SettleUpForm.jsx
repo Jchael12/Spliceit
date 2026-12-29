@@ -1,3 +1,4 @@
+import { WalletEvidence } from "./Media";
 import { useEffect, useMemo, useState } from "react";
 import {
   Button,
@@ -43,6 +44,7 @@ export default function SettleUpForm({
   const [to, setTo] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayISO());
+  const [proof,setProof] = useState(null);
   const [method, setMethod] = useState("Bank transfer");
   const wallet = ["GCash", "Maya"].includes(method);
   const [note, setNote] = useState("");
@@ -136,6 +138,7 @@ export default function SettleUpForm({
       return;
     }
     const input = {
+      ...(wallet ? {proof} : {}),
       groupId: group.id,
       from,
       to,
@@ -228,6 +231,7 @@ export default function SettleUpForm({
         />
       </div>
 
+      {wallet && <WalletEvidence group={group} to={to} method={method} amount={amount} proof={proof} setProof={setProof}/>}
       {error ? (
         <Callout title="Check the settlement" tone="error">
           {error}

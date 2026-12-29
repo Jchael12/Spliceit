@@ -25,12 +25,14 @@ export function clearToken() {
   }
 }
 
-export async function apiRequest(path, options = {}) {
+let renewal;
+export async function apiRequest(path, options = {}, retried = false) {
   const token = getToken();
   const headers = {
     "Content-Type": "application/json",
     Accept: "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    "X-Spliceit": "1",
+    ...(token && token !== "cookie" ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers ?? {}),
   };
 
@@ -38,6 +40,18 @@ export async function apiRequest(path, options = {}) {
     ...options,
     headers,
   });
+  if (response.status === 401 && token === "cookie" && !retried &&
+      (!path.startsWith("/auth/") || path === "/auth/me")) {
+    renewal ??= fetch("/api/auth/refresh", {method:"POST",headers:{"X-Spliceit":"1"}})
+      .finally(() => { renewal = null; });
+    const refreshed = await renewal;
+    if (refreshed.ok) return apiRequest(path, options, true);
+    if (refreshed.status === 429 || refreshed.status >= 500) {
+      const error = new Error("Could not renew your session. Please retry shortly.");
+      error.status = refreshed.status;
+      throw error;
+    }
+  }
   const text = await response.text();
   let data = null;
 
@@ -75,10 +89,10 @@ export const api = {
     }),
   oauthUrl: (origin) =>
     apiRequest(`/auth/oauth/url?origin=${encodeURIComponent(origin)}`),
-  oauthSession: (accessToken) =>
+  oauthSession: (accessToken, refreshToken) =>
     apiRequest("/auth/oauth/session", {
       method: "POST",
-      body: JSON.stringify({ accessToken }),
+      body: JSON.stringify({ accessToken, refreshToken }),
     }),
   resendVerification: (input) =>
     apiRequest("/auth/resend", {

@@ -20,6 +20,8 @@ export function getActivityText(entry, ctx) {
   const target = nameOf(ctx.users, entry.targetUserId || entry.to || entry.from);
 
   switch (entry.type) {
+    case "reminder":
+      return "sent a payment reminder";
     case "group_created":
       return "created the group";
     case "member_joined":
@@ -83,6 +85,7 @@ export function getNotificationText(notification, ctx) {
   const to = nameOf(ctx.users, notification.to);
   const target = nameOf(ctx.users, notification.targetUserId);
 
+  if (notification.verb === "reminder") return `${actor} reminded you about ${amount} in ${group}`;
   switch (notification.type) {
     case "invite":
       return `${actor} invited you to ${group}`;

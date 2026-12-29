@@ -47,9 +47,9 @@ export default function NotificationAlerts() {
   }, []);
 
   useEffect(() => {
-    document.title = unreadCount ? `(${unreadCount}) SplitInk` : "SplitInk";
+    document.title = unreadCount ? `(${unreadCount}) Spliceit` : "Spliceit";
     return () => {
-      document.title = "SplitInk";
+      document.title = "Spliceit";
     };
   }, [unreadCount]);
 
@@ -73,7 +73,7 @@ export default function NotificationAlerts() {
       Notification.permission === "granted"
     ) {
       try {
-        new Notification("SplitInk", {
+        new Notification("Spliceit", {
           body: text,
           tag: latest.id,
           icon: "/icon-192.png",

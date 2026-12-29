@@ -1,3 +1,5 @@
+import { DataControls } from "../components/Reports";
+import PushControl from "../components/PushControl";
 import { useEffect, useState } from "react";
 import {
   Bell,
@@ -137,7 +139,7 @@ export default function Settings() {
       return;
     }
     const confirmed = window.confirm(
-      "Delete your SplitInk account permanently?\n\nThis removes your profile, sign-in, private data and notifications. Shared groups stay for other members. This cannot be undone.",
+      "Delete your Spliceit account permanently?\n\nThis removes your profile, sign-in, private data and notifications. Shared groups stay for other members. This cannot be undone.",
     );
     if (!confirmed) return;
     setDeleting(true);
@@ -174,6 +176,7 @@ export default function Settings() {
         }
       />
 
+      <DataControls />
       <form
         id="settings-form"
         onSubmit={handleSubmit}
@@ -224,7 +227,7 @@ export default function Settings() {
                   Currency: Philippine peso (PHP)
                 </p>
                 <p className="paper-soft mt-1 text-[12px]">
-                  SplitInk uses one currency for every amount.
+                  Spliceit uses one currency for every amount.
                 </p>
               </div>
             </div>
@@ -253,7 +256,7 @@ export default function Settings() {
               </Heading>
             </div>
             <p className="paper-soft mt-1 text-[13px]">
-              Pick the surface SplitInk sits on. Save to see it across the whole
+              Pick the surface Spliceit sits on. Save to see it across the whole
               app.
             </p>
 
@@ -386,6 +389,7 @@ export default function Settings() {
                   A gentle Sunday recap of open balances.
                 </p>
               </div>
+              <PushControl />
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -474,13 +478,13 @@ export default function Settings() {
           </Sheet>
 
           <Callout title="Synced to your account" tone="info" buddy={false}>
-            Your groups, bills and payments are stored in your SplitInk cloud
+            Your groups, bills and payments are stored in your Spliceit cloud
             account and follow you to any device you sign in on.
           </Callout>
 
           <div className="flex items-center justify-center gap-2 text-[12px] soft">
             <Info size={14} aria-hidden="true" />
-            SplitInk MVP · built with React, Vite and PlopUI.
+            Spliceit MVP · built with React, Vite and PlopUI.
           </div>
         </div>
       </form>

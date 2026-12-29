@@ -48,6 +48,7 @@ export default function Balances() {
     currentUserId,
     money,
     deleteSettlement,
+    addActivity, activity,
   } = useApp();
   const [settleOpen, setSettleOpen] = useState(false);
   const [preset, setPreset] = useState(null);
@@ -260,6 +261,14 @@ export default function Balances() {
                               >
                                 Pay
                               </Button>
+                              {transfer.to===currentUserId && group.memberIds.includes(transfer.from) &&
+                                <Button size="sm" variant="plain"
+                                  disabled={activity.some(e=>e.groupId===group.id && e.type==="reminder" && e.userId===currentUserId &&
+                                    e.targetUserId===transfer.from && Date.now()-Date.parse(e.date)<86400000)}
+                                  onClick={()=>{
+                                    addActivity({type:"reminder",groupId:group.id,userId:currentUserId,targetUserId:transfer.from,amount:transfer.amount});
+                                    toast.success("Reminder queued");
+                                  }}>Remind</Button>}
                             </div>
                           </li>
                         );
