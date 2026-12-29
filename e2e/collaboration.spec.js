@@ -137,3 +137,56 @@ test("two accounts join, add expenses concurrently and review wallet payments", 
   await a.page.close();
   await b.page.close();
 });
+
+test("appearance previews, saves to the profile and reverts unsaved changes", async ({page,request}) => {
+  const data = {name:"Iris",email:"iris@example.com",password:"ExampleTest123!"};
+  const reg = await (await request.post(base+"/api/auth/register",{data})).json();
+  const token = new URL(reg.verificationUrl).searchParams.get("verify");
+  await request.get(base+"/api/auth/verify?token="+token);
+  const session = await (await request.post(base+"/api/auth/login",{data})).json();
+  await page.setViewportSize({width:375,height:812});
+  await page.addInitScript(t => {
+    localStorage.setItem("splitink.auth.token",t);
+    localStorage.setItem("splitink.help.seen","1");
+  },session.token);
+  await page.goto(base+"/settings");
+  const choose = name => page.getByRole("button",{name,exact:true}).last().click();
+  const root = page.locator("html");
+  await choose("Ocean");
+  await choose("Plain");
+  await choose("Sans");
+  await page.getByText("Reduce motion",{exact:true}).click();
+  await choose("Dark");
+  await expect(root).toHaveAttribute("data-palette","ocean");
+  await expect(root).toHaveAttribute("data-reduce-motion","");
+  await expect(root).toHaveCSS("background-color","rgb(12, 35, 54)");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  await choose("Save changes");
+  await expect.poll(async () => {
+    const state = await request.get(base+"/api/state",{headers:{Authorization:"Bearer "+session.token}});
+    return (await state.json()).profile.palette;
+  }).toBe("ocean");
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Ocean"})).toHaveAttribute("aria-pressed","true");
+  await expect(root).toHaveAttribute("data-typeface","sans");
+  await expect(root).toHaveAttribute("data-plop-surface","plain");
+  await choose("AMOLED");
+  await expect(root).toHaveCSS("background-color","rgb(0, 0, 0)");
+  await expect(page.locator("header.sticky")).toHaveCSS("background-color","rgb(0, 0, 0)");
+  for (const [label, family] of [["Inter","Inter"],["Open Mono","OpenMono"],["JetBrains Mono","JetBrains Mono"]]) {
+    await choose(label);
+    const loaded = await page.evaluate(async family => {
+      const faces = await document.fonts.load('16px "' + family + '"');
+      return faces.length > 0 && getComputedStyle(document.body).fontFamily.includes(family);
+    },family);
+    expect(loaded).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  }
+  await choose("Restore defaults");
+  await expect(root).toHaveAttribute("data-palette","classic");
+  await page.getByRole("link",{name:"Home",exact:true}).click();
+  await expect(root).toHaveAttribute("data-palette","ocean");
+  await page.reload();
+  await expect(root).toHaveAttribute("data-amoled","");
+  await expect(page.locator(".plop-surface").first()).toHaveCSS("background-color","rgb(0, 0, 0)");
+});

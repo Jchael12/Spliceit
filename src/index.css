@@ -474,3 +474,147 @@ textarea {
   .splice-report tr:first-child {font-weight:bold}
   .splice-report tr {break-inside:avoid}
 }
+
+/* Keep each paper texture while changing its underlying light and dark tones. */
+[data-plop-surface="plain"] {
+  --plop-surface-image: none;
+}
+:root[data-palette]:not([data-palette="classic"]),
+:root[data-palette]:not([data-palette="classic"]) [data-plop-surface] {
+  --plop-bg-l: var(--desk-light);
+  --plop-bg-d: var(--desk-dark);
+  --plop-on-l: var(--plop-ink);
+  --plop-on-soft-l: var(--plop-ink-soft);
+  --plop-focus-l: var(--plop-tomato);
+  --plop-focus-d: var(--plop-mustard);
+  --plop-hatch-l: var(--plop-ink);
+}
+:root[data-palette]:not([data-palette="classic"]) {
+  --app-chrome-tint: color-mix(in srgb, var(--plop-mustard) 20%, transparent);
+  --plop-on-fill-plain: var(--plop-ink);
+  --plop-on-fill-periwinkle: var(--plop-ink);
+  --plop-on-fill-mustard: var(--plop-ink);
+}
+[data-typeface="sans"] {
+  --plop-font-body: system-ui, sans-serif;
+  --plop-font-letter: var(--plop-font-body);
+}
+[data-typeface="serif"] {
+  --plop-font-body: Georgia, "Times New Roman", serif;
+  --plop-font-letter: var(--plop-font-body);
+}
+html[data-reduce-motion] *,
+html[data-reduce-motion] *::before,
+html[data-reduce-motion] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  animation-delay: 0s !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+.appearance-choice {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 5px;
+  padding: 7px 5px;
+  min-width: 0;
+  border: 2px solid color-mix(in srgb, var(--plop-ink) 18%, transparent);
+  border-radius: 12px;
+  background: var(--plop-paper);
+  color: var(--plop-ink-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.appearance-choice:hover { border-color: var(--plop-ink-soft); }
+.appearance-choice[aria-pressed="true"] {
+  border-color: var(--plop-ink);
+  box-shadow: 2px 3px 0 var(--plop-shadow);
+}
+.appearance-check {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--plop-ink);
+  color: white;
+}
+
+@font-face {
+  font-family: Inter;
+  src: url("@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: OpenMono;
+  src: url("/fonts/OpenMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: OpenMono;
+  src: url("/fonts/OpenMono-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+[data-typeface="inter"] {
+  --plop-font-body: Inter, system-ui, sans-serif;
+  --plop-font-letter: var(--plop-font-body);
+}
+[data-typeface="openmono"] {
+  --plop-font-body: OpenMono, monospace;
+  --plop-font-letter: var(--plop-font-body);
+}
+[data-typeface="jetbrains"] {
+  --plop-font-body: "JetBrains Mono", monospace;
+  --plop-font-letter: var(--plop-font-body);
+}
+
+html[data-amoled],
+html[data-amoled] [data-plop-theme="dark"],
+html[data-amoled] [data-plop-surface] {
+  --plop-bg: #000;
+  --plop-surface-image: none;
+  --app-chrome: #000;
+  --app-chrome-on: #fafafa;
+  --app-chrome-soft: #ceced5;
+  --app-logo-accent: var(--plop-mustard);
+  --plop-on: #fafafa;
+  --plop-on-soft: #ceced5;
+}
+/* Palette variables are inline on html. Override them on the app and portal roots. */
+html[data-amoled] body {
+  --plop-paper: #111;
+  --plop-sheet: #0b0b0b;
+  --plop-paper-back: #222;
+  --plop-track: #363636;
+  --plop-ink: #c7ccdc;
+  --plop-ink-text: #fafafa;
+  --plop-ink-soft: #c3c5cd;
+  --plop-placeholder: #adb1bc;
+  --plop-on-ink: #101010;
+  --plop-on-fill-ink: #101010;
+  --plop-on-fill-plain: #fafafa;
+  --plop-fill-plain: #111;
+  --plop-fill-ink: #c7ccdc;
+  --plop-shadow: #ffffff24;
+  --plop-leaf: #7ae6a8;
+  --plop-tomato-text: #ff9d91;
+}
+html[data-amoled] .plop-paper { color-scheme: dark; }
+html[data-amoled] .appearance-check { color: #000; }
+html[data-amoled] :is(.bg-\[var\(--plop-mustard\)\], .bg-\[var\(--plop-mint\)\], .bg-\[var\(--plop-periwinkle\)\], .bg-\[var\(--plop-bubblegum\)\]) {
+  color: #111;
+}

@@ -29,7 +29,7 @@ import { notificationForActivity } from "../lib/notifications";
 const AppContext = createContext(null);
 
 const THEME_KEY = "splitink.theme";
-const THEMES = new Set(["light", "dark", "system"]);
+const THEMES = new Set(["light", "dark", "amoled", "system"]);
 const STATE_KEY = "splitink.state.v3";
 const DIRTY_KEY = "splitink.sync.dirty";
 const GROUP_DIRTY_KEY = "splitink.sync.groups.dirty";

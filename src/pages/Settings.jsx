@@ -1,9 +1,11 @@
 import { DataControls } from "../components/Reports";
 import PushControl from "../components/PushControl";
-import { useEffect, useState } from "react";
+import Appearance from "../components/Appearance";
+import { appearanceOf } from "../lib/appearance";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   Bell,
-  Check,
+  Eclipse,
   Info,
   Monitor,
   Moon,
@@ -31,32 +33,21 @@ import PageHeader from "../components/ui/PageHeader";
 const THEMES = [
   { value: "light", label: "Light", icon: Sun },
   { value: "dark", label: "Dark", icon: Moon },
+  { value: "amoled", label: "AMOLED", icon: Eclipse },
   { value: "system", label: "System", icon: Monitor },
 ];
-
-const SURFACES = [
-  { value: "poster", label: "Poster", swatch: "#EEE7D6" },
-  { value: "mat", label: "Cutting mat", swatch: "#CFE3D2" },
-  { value: "notebook", label: "Notebook", swatch: "#F5F0E1" },
-  { value: "kraft", label: "Kraft", swatch: "#D9BE96" },
-  { value: "riso", label: "Riso", swatch: "#F4D9D3" },
-].map((surface) => ({
-  value: surface.value,
-  label: surface.label,
-  swatch: surface.swatch,
-}));
 
 const formFromProfile = (source) => ({
   name: source.name,
   email: source.email,
-  surface: source.surface,
+  ...appearanceOf(source),
   notifyExpenses: source.notifyExpenses,
   notifyComments: source.notifyComments,
   notifySettlements: source.notifySettlements,
   weeklySummary: source.weeklySummary,
 });
 
-export default function Settings() {
+export default function Settings({ onPreview }) {
   const {
     profile,
     currentUser,
@@ -94,9 +85,18 @@ export default function Settings() {
     }
   };
 
+  // Group polling refreshes profile identity without changing preferences.
+  // Keep unsaved edits intact when the same profile arrives again.
+  const savedForm = JSON.stringify(formFromProfile(profile));
   useEffect(() => {
-    setForm(formFromProfile(profile));
-  }, [profile]);
+    setForm(JSON.parse(savedForm));
+  }, [savedForm]);
+
+  const { palette, surface, typeface, reduceMotion } = form;
+  useLayoutEffect(() => {
+    onPreview({ palette, surface, typeface, reduceMotion });
+    return () => onPreview(null);
+  }, [onPreview, palette, surface, typeface, reduceMotion]);
 
   const update = (key, value) => {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -255,50 +255,16 @@ export default function Settings() {
                 Paper & appearance
               </Heading>
             </div>
-            <p className="paper-soft mt-1 text-[13px]">
-              Pick the surface Spliceit sits on. Save to see it across the whole
-              app.
-            </p>
-
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {SURFACES.map((surface) => {
-                const selected = form.surface === surface.value;
-                return (
-                  <button
-                    key={surface.value}
-                    type="button"
-                    onClick={() => update("surface", surface.value)}
-                    aria-pressed={selected}
-                    className={[
-                      "relative flex flex-col items-center gap-1.5 rounded-[12px] border-[2.5px] p-2 text-[12px] font-bold transition-transform",
-                      selected
-                        ? "border-ink paper-ink shadow-[3px_4px_0_var(--plop-shadow)]"
-                        : "border-transparent paper-soft hover:-translate-y-0.5",
-                    ].join(" ")}
-                  >
-                    <span
-                      className="h-10 w-full rounded-[7px] border-2 border-ink"
-                      style={{ background: surface.swatch }}
-                      aria-hidden="true"
-                    />
-                    {surface.label}
-                    {selected ? (
-                      <span className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full border-2 border-ink bg-[var(--plop-mint)]">
-                        <Check size={12} strokeWidth={3} aria-hidden="true" />
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
+            <Appearance form={form} update={update} theme={theme}
+              reset={defaults => setForm(previous => ({ ...previous, ...defaults }))} />
 
             <div className="mt-5 border-t-2 border-dashed border-[var(--plop-periwinkle)] pt-4">
               <p className="paper-ink text-[13px] font-bold">Theme</p>
               <p className="paper-soft mt-0.5 text-[12px] leading-snug">
-                Applies right away and is remembered on this device.
+                Saved on this device. AMOLED uses a black background and hides paper textures.
               </p>
               <div
-                className="mt-2 grid grid-cols-3 gap-2"
+                className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4"
                 role="group"
                 aria-label="Color theme"
               >
@@ -527,11 +493,12 @@ export default function Settings() {
           <Button
             type="button"
             variant="tomato"
+            size="sm"
             iconLeft={<Trash2 size={17} />}
             onClick={handleDeleteAccount}
             disabled={deleting || !deletePassword || !deleteConfirmed}
           >
-            {deleting ? "Deleting account…" : "Delete account permanently"}
+            {deleting ? "Deleting account…" : "Delete account"}
           </Button>
         </div>
 

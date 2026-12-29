@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useLayoutEffect, useState, useEffect } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -10,6 +10,7 @@ import { Button, Loader, PlopProvider } from "@plop-ui/react";
 import { useApp } from "./context/AppContext";
 import AppLayout from "./components/layout/AppLayout";
 import AvatarBackdrop from "./components/AvatarBackdrop";
+import { appearanceOf, paletteStyle } from "./lib/appearance";
 import Dashboard from "./pages/Dashboard";
 const Groups = lazy(() => import("./pages/Groups"));
 const GroupDetail = lazy(() => import("./pages/GroupDetail"));
@@ -81,17 +82,27 @@ export default function App() {
   const { profile, theme, auth, retryAuth, logout } = useApp();
   const signedIn = auth.mode === "cloud" && Boolean(auth.user);
 
-  useEffect(() => {
+  const mode = theme === "amoled" ? "dark" : theme;
+  const [preview, setPreview] = useState(null);
+  const { palette, surface, typeface, reduceMotion } = appearanceOf(preview ?? profile);
+
+  useLayoutEffect(() => {
     const root = document.documentElement;
-    root.dataset.plopSurface = profile.surface;
+    root.toggleAttribute("data-amoled", theme === "amoled");
+    root.dataset.plopSurface = surface;
+    root.dataset.palette = palette;
+    root.dataset.typeface = typeface;
+    root.toggleAttribute("data-reduce-motion", reduceMotion);
+    const colors = paletteStyle(palette);
+    for (const [name, value] of Object.entries(colors)) root.style.setProperty(name, value);
     if (theme === "system") {
       delete root.dataset.plopTheme;
     } else {
-      root.dataset.plopTheme = theme;
+      root.dataset.plopTheme = mode;
     }
 
     // Keep native controls and the mobile browser bar in step with the theme.
-    root.style.colorScheme = theme === "system" ? "light dark" : theme;
+    root.style.colorScheme = theme === "system" ? "light dark" : mode;
     const themeColor = document.getElementById("theme-color");
     if (themeColor) {
       themeColor.setAttribute(
@@ -99,17 +110,21 @@ export default function App() {
         getComputedStyle(document.body).backgroundColor,
       );
     }
-  }, [profile.surface, theme]);
+    return () => {
+      for (const name of Object.keys(colors)) root.style.removeProperty(name);
+    };
+  }, [palette, surface, typeface, reduceMotion, theme, mode]);
 
   return (
     <div
-      data-plop-surface={profile.surface}
-      data-plop-theme={theme === "system" ? undefined : theme}
+      data-plop-surface={surface}
+      data-plop-theme={theme === "system" ? undefined : mode}
       className="plop-surface min-h-screen"
     >
       <PlopProvider
         paint={false}
-        theme={theme}
+        reducedMotion={reduceMotion ? "always" : undefined}
+        theme={mode}
         stickerShadow="soft"
         roundness={1}
       >
@@ -150,7 +165,7 @@ export default function App() {
                 />
                 <Route path="balances" element={<Balances />} />
                 <Route path="notifications" element={<Notifications />} />
-                <Route path="settings" element={<Settings />} />
+                <Route path="settings" element={<Settings onPreview={setPreview} />} />
                 <Route path="*" element={<NotFound />} />
               </Route>
             </Routes></Suspense>

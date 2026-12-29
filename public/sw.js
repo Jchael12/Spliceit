@@ -5,6 +5,8 @@ const SHELL = [
   "/app.html",
   "/theme-init.js",
   "/start.js",
+  "/fonts/OpenMono-Regular.woff2",
+  "/fonts/OpenMono-Bold.woff2",
   "/manifest.webmanifest",
   "/icon.svg",
   "/icon-192.png",
